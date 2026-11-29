@@ -417,25 +417,44 @@ def colleges(text: str, limit: int | None = None) -> list[dict]:
 DISCOVER = {
     "oscr": (
         "https://www.oscr.org.uk/about-charities/search-the-register/"
-        "charity-register-download/",
-        "https://www.oscr.org.uk/about-charities/search-the-register/"
         "download-the-scottish-charity-register/",
+        "https://www.oscr.org.uk/about-charities/search-the-register/"
+        "charity-register-download/",
     ),
     "ccni": (
-        "https://www.opendatani.gov.uk/api/3/action/package_show"
-        "?id=register-of-charities",
+        "https://www.opendatani.gov.uk/api/3/action/package_search"
+        "?q=register+of+charities&rows=20",
+        "https://admin.opendatani.gov.uk/api/3/action/package_search"
+        "?q=register+of+charities&rows=20",
     ),
 }
 
 _DATA_LINK = re.compile(
     r"""href\s*=\s*["']([^"']+?\.(?:zip|csv)(?:\?[^"']*)?)["']""", re.I)
+# Anything else on a download page that might be the file: a link or a form
+# that says download, export or csv. Reported when no file link is found,
+# so the next person can see what the page offers instead of guessing.
+_MAYBE = re.compile(
+    r"""(?:href|action)\s*=\s*["']([^"']*(?:download|export|csv|zip)[^"']*)["']""",
+    re.I)
+
+
+def _csv_resource(resources) -> str:
+    for res in resources or []:
+        url = (res.get("url") or "").strip()
+        kind = (res.get("format") or "").lower()
+        label = f"{res.get('name') or ''} {url}".lower()
+        if url and (kind == "csv" or url.lower().endswith(".csv")) \
+                and "removed" not in label:
+            return url
+    return ""
 
 
 def discover(source: str, opener=urllib.request.urlopen) -> str:
     """The current download link for a register, read from the page or API
-    that publishes it. Raises SourceError, saying what was tried, when none
-    is found - a run that silently had no Scottish charities would look like
-    a register with none in it."""
+    that publishes it. Raises SourceError, saying what was tried and what
+    each page offered, when none is found - a run that silently had no
+    Scottish charities would look like a register with none in it."""
     import html
     from urllib.parse import urljoin
 
@@ -450,22 +469,26 @@ def discover(source: str, opener=urllib.request.urlopen) -> str:
             continue
         if "/api/3/action/" in page:
             try:
-                resources = json.loads(text)["result"]["resources"]
+                result = json.loads(text)["result"]
             except (ValueError, KeyError, TypeError):
-                tried.append(f"{page}: not a dataset description")
+                tried.append(f"{page}: not an answer from the data portal")
                 continue
-            for res in resources:
-                url = (res.get("url") or "").strip()
-                kind = (res.get("format") or "").lower()
-                label = f"{res.get('name') or ''} {url}".lower()
-                if url and (kind == "csv" or url.lower().endswith(".csv")) \
-                        and "removed" not in label:
+            # package_show answers with one dataset, package_search a list.
+            datasets = result.get("results") if isinstance(result, dict) \
+                and "results" in result else [result]
+            datasets = sorted(datasets or [], key=lambda d: (
+                "register of charities" not in (d.get("title") or "").lower()))
+            for dataset in datasets:
+                url = _csv_resource((dataset or {}).get("resources"))
+                if url:
                     return url
-            tried.append(f"{page}: no CSV file listed")
+            names = [d.get("title") or d.get("name") for d in datasets][:8]
+            tried.append(f"{page}: no CSV file listed (datasets: {names})")
             continue
         for match in _DATA_LINK.finditer(text):
             return urljoin(page, html.unescape(match.group(1)))
-        tried.append(f"{page}: no link to a .zip or .csv")
+        offered = sorted({html.unescape(m.group(1)) for m in _MAYBE.finditer(text)})[:10]
+        tried.append(f"{page}: no link to a .zip or .csv (it offers: {offered})")
     raise SourceError(f"no download link found for {source!r}: "
                       + "; ".join(tried or ["no pages known"]))
 

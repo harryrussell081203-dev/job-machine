@@ -220,17 +220,21 @@ class TestScotlandAndNorthernIreland(unittest.TestCase):
         first, second = find_orgs.DISCOVER["oscr"]
         page = ('<a href="/media/1234/charityexport-29-november-2026.zip">'
                 'Download the register</a>')
-        url = find_orgs.discover("oscr", self.opener({second: page}))
+        url = find_orgs.discover("oscr", self.opener({first: page}))
         self.assertEqual(url, "https://www.oscr.org.uk/media/1234/"
                               "charityexport-29-november-2026.zip")
 
     def test_northern_irelands_link_is_read_from_the_open_data_portal(self):
-        (api,) = find_orgs.DISCOVER["ccni"]
-        answer = json.dumps({"success": True, "result": {"resources": [
-            {"name": "Removed charities", "format": "CSV",
-             "url": "https://example.org/removed.csv"},
-            {"name": "Register of charities", "format": "CSV",
-             "url": "https://example.org/register.csv"}]}})
+        api = find_orgs.DISCOVER["ccni"][0]
+        answer = json.dumps({"success": True, "result": {"count": 2, "results": [
+            {"title": "Charity Commission annual report", "resources": [
+                {"name": "Report", "format": "CSV",
+                 "url": "https://example.org/report.csv"}]},
+            {"title": "Register of charities", "resources": [
+                {"name": "Removed charities", "format": "CSV",
+                 "url": "https://example.org/removed.csv"},
+                {"name": "Register of charities", "format": "CSV",
+                 "url": "https://example.org/register.csv"}]}]}})
         self.assertEqual(find_orgs.discover("ccni", self.opener({api: answer})),
                          "https://example.org/register.csv")
 
@@ -238,9 +242,12 @@ class TestScotlandAndNorthernIreland(unittest.TestCase):
         with self.assertRaises(find_orgs.SourceError) as caught:
             find_orgs.discover("oscr", self.opener({}))
         self.assertIn("404", str(caught.exception))
-        with self.assertRaises(find_orgs.SourceError):
-            first, _ = find_orgs.DISCOVER["oscr"]
-            find_orgs.discover("oscr", self.opener({first: "<p>no file</p>"}))
+        first, _ = find_orgs.DISCOVER["oscr"]
+        page = '<form action="/umbraco/Surface/Register/Download" method="post">'
+        with self.assertRaises(find_orgs.SourceError) as caught:
+            find_orgs.discover("oscr", self.opener({first: page}))
+        # What the page offers instead is reported, for whoever fixes it.
+        self.assertIn("/umbraco/Surface/Register/Download", str(caught.exception))
 
 
 class TestTheOtherLists(unittest.TestCase):
