@@ -429,6 +429,14 @@ DISCOVER = {
     ),
 }
 
+# The link that is the register itself, where a page names its files by
+# path rather than by extension. OSCR's page (29 November 2026) offers
+# /download/charity-register beside the top-300, five-year and former
+# registers; only the first is the current register.
+PREFERRED = {
+    "oscr": re.compile(r"/download/charity-register/?$", re.I),
+}
+
 _DATA_LINK = re.compile(
     r"""href\s*=\s*["']([^"']+?\.(?:zip|csv)(?:\?[^"']*)?)["']""", re.I)
 # Anything else on a download page that might be the file: a link or a form
@@ -485,9 +493,14 @@ def discover(source: str, opener=urllib.request.urlopen) -> str:
             names = [d.get("title") or d.get("name") for d in datasets][:8]
             tried.append(f"{page}: no CSV file listed (datasets: {names})")
             continue
+        offered = sorted({html.unescape(m.group(1)) for m in _MAYBE.finditer(text)})
+        wanted = PREFERRED.get(source)
+        for link in offered:
+            if wanted and wanted.search(link.split("?", 1)[0]):
+                return urljoin(page, link)
         for match in _DATA_LINK.finditer(text):
             return urljoin(page, html.unescape(match.group(1)))
-        offered = sorted({html.unescape(m.group(1)) for m in _MAYBE.finditer(text)})[:10]
+        offered = offered[:10]
         tried.append(f"{page}: no link to a .zip or .csv (it offers: {offered})")
     raise SourceError(f"no download link found for {source!r}: "
                       + "; ".join(tried or ["no pages known"]))

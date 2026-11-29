@@ -224,6 +224,17 @@ class TestScotlandAndNorthernIreland(unittest.TestCase):
         self.assertEqual(url, "https://www.oscr.org.uk/media/1234/"
                               "charityexport-29-november-2026.zip")
 
+    def test_scotlands_register_is_the_one_named_by_path(self):
+        """What OSCR's page really offers: files named by path, not by
+        extension, beside other registers that are not the one wanted."""
+        first, _ = find_orgs.DISCOVER["oscr"]
+        page = ''.join(f'<a href="{href}">x</a>' for href in (
+            "/download/5-years-charity-register", "/download/charity-former-register",
+            "/download/charity-register", "/download/top-300-charity-register",
+            "/media/x/description-of-charity-register-download-fields.pdf"))
+        self.assertEqual(find_orgs.discover("oscr", self.opener({first: page})),
+                         "https://www.oscr.org.uk/download/charity-register")
+
     def test_northern_irelands_link_is_read_from_the_open_data_portal(self):
         api = find_orgs.DISCOVER["ccni"][0]
         answer = json.dumps({"success": True, "result": {"count": 2, "results": [
