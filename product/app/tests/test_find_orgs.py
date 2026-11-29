@@ -180,6 +180,16 @@ class TestScotlandAndNorthernIreland(unittest.TestCase):
         self.assertEqual([o["name"] for o in picked], ["North East Into Work"])
         self.assertEqual(picked[0]["website"], "https://northeastintowork.org.uk")
 
+    def test_what_scotlands_first_run_let_through(self):
+        """A community hall that mentions employment once, and a website
+        that is not an address."""
+        self.assertFalse(find_orgs.serves_jobseekers(
+            "Provision of a community hall; employment support sessions",
+            "Kincraig Community Hall Association"))
+        self.assertEqual(find_orgs.tidy_website("https://www.-the-trust.org.uk"), "")
+        self.assertEqual(find_orgs.tidy_website("www.the-trust.org.uk"),
+                         "https://www.the-trust.org.uk")
+
     def test_northern_irelands_register_is_read_and_removed_charities_left_out(self):
         text = self.CCNI + (
             '100001,0,Belfast Employability Trust,2014-01-01,Registered,'

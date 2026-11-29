@@ -130,13 +130,17 @@ UNWANTED = (
     "employment law", "employment tribunal", "employment rights",
     "sheltered employment", "employer's liability",
     "animal", "church building", "cathedral", "village hall",
+    # Scotland's register names its halls this way (first run, 29 November).
+    "community hall", "memorial hall", "public hall", "church hall",
     "scout group", "guide group", "sports club", "football club",
     "grave", "cemetery", "allotment",
 )
 
 # Nothing to write to and nothing to read. A row with no website cannot have
 # an address found for it, so it is not a target no matter how good it sounds.
-_URL = re.compile(r"^(https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/|$)", re.I)
+# A label may not start or end with a hyphen: "www.-the-trust.org.uk", from
+# Scotland's register, is not an address anyone can open.
+_URL = re.compile(r"^(https?://)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(/|$)", re.I)
 
 
 class SourceError(Exception):
