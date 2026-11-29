@@ -91,7 +91,9 @@ FIELDS = {
     "status": ("charity_registration_status", "registration status",
                "status"),
     "purpose": ("objectives", "activities", "charitable purposes", "purposes",
-                "charity_activities", "objects"),
+                "charity_activities", "objects",
+                # Northern Ireland's register describes a charity this way.
+                "what the charity does"),
 }
 
 # What the organisation has to be about. Two lists rather than one score,
@@ -128,13 +130,17 @@ UNWANTED = (
     "employment law", "employment tribunal", "employment rights",
     "sheltered employment", "employer's liability",
     "animal", "church building", "cathedral", "village hall",
+    # Scotland's register names its halls this way (first run, 29 November).
+    "community hall", "memorial hall", "public hall", "church hall",
     "scout group", "guide group", "sports club", "football club",
     "grave", "cemetery", "allotment",
 )
 
 # Nothing to write to and nothing to read. A row with no website cannot have
 # an address found for it, so it is not a target no matter how good it sounds.
-_URL = re.compile(r"^(https?://)?([a-z0-9-]+\.)+[a-z]{2,}(/|$)", re.I)
+# A label may not start or end with a hyphen: "www.-the-trust.org.uk", from
+# Scotland's register, is not an address anyone can open.
+_URL = re.compile(r"^(https?://)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(/|$)", re.I)
 
 
 class SourceError(Exception):
@@ -406,6 +412,104 @@ def colleges(text: str, limit: int | None = None) -> list[dict]:
     return listed(rows, "careers", (".ac.uk", ".uk", ".com", ".org"), limit)
 
 
+# Where each devolved register links its current file from. The files carry
+# their date in the name and move, so a run looks the link up each time
+# instead of keeping one. (The first guess at fixed addresses, on 29
+# November, answered 404 for both.) Northern Ireland's is on the Open Data NI
+# portal, whose API lists a dataset's files; Scotland's is linked from the
+# Scottish Charity Regulator's download page.
+DISCOVER = {
+    "oscr": (
+        "https://www.oscr.org.uk/about-charities/search-the-register/"
+        "download-the-scottish-charity-register/",
+        "https://www.oscr.org.uk/about-charities/search-the-register/"
+        "charity-register-download/",
+    ),
+    "ccni": (
+        "https://www.opendatani.gov.uk/api/3/action/package_search"
+        "?q=register+of+charities&rows=20",
+        "https://admin.opendatani.gov.uk/api/3/action/package_search"
+        "?q=register+of+charities&rows=20",
+    ),
+}
+
+# The link that is the register itself, where a page names its files by
+# path rather than by extension. OSCR's page (29 November 2026) offers
+# /download/charity-register beside the top-300, five-year and former
+# registers; only the first is the current register.
+PREFERRED = {
+    "oscr": re.compile(r"/download/charity-register/?$", re.I),
+}
+
+_DATA_LINK = re.compile(
+    r"""href\s*=\s*["']([^"']+?\.(?:zip|csv)(?:\?[^"']*)?)["']""", re.I)
+# Anything else on a download page that might be the file: a link or a form
+# that says download, export or csv. Reported when no file link is found,
+# so the next person can see what the page offers instead of guessing.
+_MAYBE = re.compile(
+    r"""(?:href|action)\s*=\s*["']([^"']*(?:download|export|csv|zip)[^"']*)["']""",
+    re.I)
+
+
+def _csv_resource(resources) -> str:
+    for res in resources or []:
+        url = (res.get("url") or "").strip()
+        kind = (res.get("format") or "").lower()
+        label = f"{res.get('name') or ''} {url}".lower()
+        if url and (kind == "csv" or url.lower().endswith(".csv")) \
+                and "removed" not in label:
+            return url
+    return ""
+
+
+def discover(source: str, opener=urllib.request.urlopen) -> str:
+    """The current download link for a register, read from the page or API
+    that publishes it. Raises SourceError, saying what was tried and what
+    each page offered, when none is found - a run that silently had no
+    Scottish charities would look like a register with none in it."""
+    import html
+    from urllib.parse import urljoin
+
+    tried = []
+    for page in DISCOVER.get(source, ()):
+        try:
+            request = urllib.request.Request(page, headers={"User-Agent": WIKI_UA})
+            with opener(request, timeout=120) as response:
+                text = response.read().decode("utf-8", "replace")
+        except Exception as exc:  # noqa: BLE001 - a 404 or a refused host
+            tried.append(f"{page}: {exc}")
+            continue
+        if "/api/3/action/" in page:
+            try:
+                result = json.loads(text)["result"]
+            except (ValueError, KeyError, TypeError):
+                tried.append(f"{page}: not an answer from the data portal")
+                continue
+            # package_show answers with one dataset, package_search a list.
+            datasets = result.get("results") if isinstance(result, dict) \
+                and "results" in result else [result]
+            datasets = sorted(datasets or [], key=lambda d: (
+                "register of charities" not in (d.get("title") or "").lower()))
+            for dataset in datasets:
+                url = _csv_resource((dataset or {}).get("resources"))
+                if url:
+                    return url
+            names = [d.get("title") or d.get("name") for d in datasets][:8]
+            tried.append(f"{page}: no CSV file listed (datasets: {names})")
+            continue
+        offered = sorted({html.unescape(m.group(1)) for m in _MAYBE.finditer(text)})
+        wanted = PREFERRED.get(source)
+        for link in offered:
+            if wanted and wanted.search(link.split("?", 1)[0]):
+                return urljoin(page, link)
+        for match in _DATA_LINK.finditer(text):
+            return urljoin(page, html.unescape(match.group(1)))
+        offered = offered[:10]
+        tried.append(f"{page}: no link to a .zip or .csv (it offers: {offered})")
+    raise SourceError(f"no download link found for {source!r}: "
+                      + "; ".join(tried or ["no pages known"]))
+
+
 def fetch(url: str, opener=urllib.request.urlopen) -> str:
     if not url:
         raise SourceError(
@@ -427,7 +531,13 @@ def main(argv=None):
     ap.add_argument("--limit", type=int)
     ap.add_argument("--dry-run", action="store_true",
                     help="print what would be written, write nothing")
+    ap.add_argument("--discover", choices=sorted(DISCOVER),
+                    help="print the register's current download link and stop")
     args = ap.parse_args(argv)
+
+    if args.discover:
+        print(discover(args.discover))
+        return 0
 
     if args.source in LISTS:
         spec = LISTS[args.source]

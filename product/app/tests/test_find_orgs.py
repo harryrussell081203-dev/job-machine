@@ -154,6 +154,123 @@ class TestSelecting(unittest.TestCase):
         json.dumps(find_orgs.select(find_orgs.rows_from_csv(text)))
 
 
+class TestScotlandAndNorthernIreland(unittest.TestCase):
+    """The other two charity registers. By 27 November every organisation on
+    the England and Wales register, the universities, colleges and councils
+    had been written to once, and the daily run had nobody left."""
+
+    OSCR = ("Charity Number,Charity Name,Registered Date,Known As,"
+            "Charity Status,Postcode,Constitutional Form,Purposes,"
+            "Beneficiaries,Activities,Objectives,Website\n")
+    CCNI = ("Reg charity number,Sub charity number,Charity name,"
+            "Date registered,Status,Website,Email,What the charity does\n")
+
+    def pick(self, text):
+        return find_orgs.select(find_orgs.rows_from_csv(text))
+
+    def test_scotlands_register_is_read(self):
+        text = self.OSCR + (
+            'SC000001,North East Into Work,2001-01-01,,Active,AB10 1AA,SCIO,'
+            '"The advancement of education",Adults,"Job club",'
+            '"To support unemployed people back into work",northeastintowork.org.uk\n'
+            'SC000002,Deeside Village Hall,2001-01-01,,Active,AB31 1AA,SCIO,'
+            '"Community",All,"Village hall",'
+            '"The provision of a village hall",deesidehall.org.uk\n')
+        picked = self.pick(text)
+        self.assertEqual([o["name"] for o in picked], ["North East Into Work"])
+        self.assertEqual(picked[0]["website"], "https://northeastintowork.org.uk")
+
+    def test_what_scotlands_first_run_let_through(self):
+        """A community hall that mentions employment once, and a website
+        that is not an address."""
+        self.assertFalse(find_orgs.serves_jobseekers(
+            "Provision of a community hall; employment support sessions",
+            "Kincraig Community Hall Association"))
+        self.assertEqual(find_orgs.tidy_website("https://www.-the-trust.org.uk"), "")
+        self.assertEqual(find_orgs.tidy_website("www.the-trust.org.uk"),
+                         "https://www.the-trust.org.uk")
+
+    def test_northern_irelands_register_is_read_and_removed_charities_left_out(self):
+        text = self.CCNI + (
+            '100001,0,Belfast Employability Trust,2014-01-01,Registered,'
+            'www.belfastemployability.org,,"Employability support and job club"\n'
+            '100002,0,Old Job Club,2014-01-01,Removed,'
+            'www.oldjobclub.org,,"Job club"\n')
+        picked = self.pick(text)
+        self.assertEqual([o["name"] for o in picked], ["Belfast Employability Trust"])
+
+    def test_the_workflow_writes_to_them(self):
+        path = os.path.join(os.path.dirname(ROOT), ".github", "workflows",
+                            "outreach.yml")
+        with open(path, encoding="utf-8") as f:
+            workflow = f.read()
+        for name in ("scotland", "northern-ireland"):
+            self.assertIn(f"--orgs {name}.json", workflow)
+            self.assertIn(f"register {name} ", workflow)
+        # Written even when a register cannot be fetched, so the run that
+        # sends to the other lists never fails on a missing file.
+        self.assertIn("echo '[]' > \"$4\"", workflow)
+        # Looked up each run rather than kept: a fixed guess 404'd.
+        self.assertIn("register scotland oscr ", workflow)
+        self.assertIn("register northern-ireland ccni ", workflow)
+        self.assertIn("tools.find_orgs --discover", workflow)
+
+    # -- finding the current file --------------------------------------
+    def opener(self, pages):
+        """Stands in for urlopen: page address -> text, or an exception."""
+        def open_(request, timeout=None):
+            url = getattr(request, "full_url", request)
+            body = pages.get(url)
+            if isinstance(body, Exception) or body is None:
+                raise body or OSError(f"404 {url}")
+            return io.BytesIO(body.encode("utf-8"))
+        return open_
+
+    def test_scotlands_link_is_read_from_its_download_page(self):
+        first, second = find_orgs.DISCOVER["oscr"]
+        page = ('<a href="/media/1234/charityexport-29-november-2026.zip">'
+                'Download the register</a>')
+        url = find_orgs.discover("oscr", self.opener({first: page}))
+        self.assertEqual(url, "https://www.oscr.org.uk/media/1234/"
+                              "charityexport-29-november-2026.zip")
+
+    def test_scotlands_register_is_the_one_named_by_path(self):
+        """What OSCR's page really offers: files named by path, not by
+        extension, beside other registers that are not the one wanted."""
+        first, _ = find_orgs.DISCOVER["oscr"]
+        page = ''.join(f'<a href="{href}">x</a>' for href in (
+            "/download/5-years-charity-register", "/download/charity-former-register",
+            "/download/charity-register", "/download/top-300-charity-register",
+            "/media/x/description-of-charity-register-download-fields.pdf"))
+        self.assertEqual(find_orgs.discover("oscr", self.opener({first: page})),
+                         "https://www.oscr.org.uk/download/charity-register")
+
+    def test_northern_irelands_link_is_read_from_the_open_data_portal(self):
+        api = find_orgs.DISCOVER["ccni"][0]
+        answer = json.dumps({"success": True, "result": {"count": 2, "results": [
+            {"title": "Charity Commission annual report", "resources": [
+                {"name": "Report", "format": "CSV",
+                 "url": "https://example.org/report.csv"}]},
+            {"title": "Register of charities", "resources": [
+                {"name": "Removed charities", "format": "CSV",
+                 "url": "https://example.org/removed.csv"},
+                {"name": "Register of charities", "format": "CSV",
+                 "url": "https://example.org/register.csv"}]}]}})
+        self.assertEqual(find_orgs.discover("ccni", self.opener({api: answer})),
+                         "https://example.org/register.csv")
+
+    def test_no_link_says_what_was_tried(self):
+        with self.assertRaises(find_orgs.SourceError) as caught:
+            find_orgs.discover("oscr", self.opener({}))
+        self.assertIn("404", str(caught.exception))
+        first, _ = find_orgs.DISCOVER["oscr"]
+        page = '<form action="/umbraco/Surface/Register/Download" method="post">'
+        with self.assertRaises(find_orgs.SourceError) as caught:
+            find_orgs.discover("oscr", self.opener({first: page}))
+        # What the page offers instead is reported, for whoever fixes it.
+        self.assertIn("/umbraco/Surface/Register/Download", str(caught.exception))
+
+
 class TestTheOtherLists(unittest.TestCase):
     """Universities, colleges and councils: on the list by definition, one
     per institution, at the kind of address they really use."""
