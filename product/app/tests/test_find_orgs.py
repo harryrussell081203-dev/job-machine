@@ -154,6 +154,54 @@ class TestSelecting(unittest.TestCase):
         json.dumps(find_orgs.select(find_orgs.rows_from_csv(text)))
 
 
+class TestScotlandAndNorthernIreland(unittest.TestCase):
+    """The other two charity registers. By 27 November every organisation on
+    the England and Wales register, the universities, colleges and councils
+    had been written to once, and the daily run had nobody left."""
+
+    OSCR = ("Charity Number,Charity Name,Registered Date,Known As,"
+            "Charity Status,Postcode,Constitutional Form,Purposes,"
+            "Beneficiaries,Activities,Objectives,Website\n")
+    CCNI = ("Reg charity number,Sub charity number,Charity name,"
+            "Date registered,Status,Website,Email,What the charity does\n")
+
+    def pick(self, text):
+        return find_orgs.select(find_orgs.rows_from_csv(text))
+
+    def test_scotlands_register_is_read(self):
+        text = self.OSCR + (
+            'SC000001,North East Into Work,2001-01-01,,Active,AB10 1AA,SCIO,'
+            '"The advancement of education",Adults,"Job club",'
+            '"To support unemployed people back into work",northeastintowork.org.uk\n'
+            'SC000002,Deeside Village Hall,2001-01-01,,Active,AB31 1AA,SCIO,'
+            '"Community",All,"Village hall",'
+            '"The provision of a village hall",deesidehall.org.uk\n')
+        picked = self.pick(text)
+        self.assertEqual([o["name"] for o in picked], ["North East Into Work"])
+        self.assertEqual(picked[0]["website"], "https://northeastintowork.org.uk")
+
+    def test_northern_irelands_register_is_read_and_removed_charities_left_out(self):
+        text = self.CCNI + (
+            '100001,0,Belfast Employability Trust,2014-01-01,Registered,'
+            'www.belfastemployability.org,,"Employability support and job club"\n'
+            '100002,0,Old Job Club,2014-01-01,Removed,'
+            'www.oldjobclub.org,,"Job club"\n')
+        picked = self.pick(text)
+        self.assertEqual([o["name"] for o in picked], ["Belfast Employability Trust"])
+
+    def test_the_workflow_writes_to_them(self):
+        path = os.path.join(os.path.dirname(ROOT), ".github", "workflows",
+                            "outreach.yml")
+        with open(path, encoding="utf-8") as f:
+            workflow = f.read()
+        for name in ("scotland", "northern-ireland"):
+            self.assertIn(f"--orgs {name}.json", workflow)
+            self.assertIn(f"register {name} ", workflow)
+        # Written even when a register cannot be fetched, so the run that
+        # sends to the other lists never fails on a missing file.
+        self.assertIn("echo '[]' > \"$3\"", workflow)
+
+
 class TestTheOtherLists(unittest.TestCase):
     """Universities, colleges and councils: on the list by definition, one
     per institution, at the kind of address they really use."""

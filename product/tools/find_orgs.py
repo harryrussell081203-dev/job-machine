@@ -91,7 +91,9 @@ FIELDS = {
     "status": ("charity_registration_status", "registration status",
                "status"),
     "purpose": ("objectives", "activities", "charitable purposes", "purposes",
-                "charity_activities", "objects"),
+                "charity_activities", "objects",
+                # Northern Ireland's register describes a charity this way.
+                "what the charity does"),
 }
 
 # What the organisation has to be about. Two lists rather than one score,

@@ -7,8 +7,10 @@ name: outreach
 # address, never twice to the same organisation, never from the mailbox the
 # job hunt runs on. See product/outreach.py and product/app/org_outreach.py.
 #
-# The lists: the Charity Commission's register, filtered by tools/find_orgs.py
-# to charities whose stated activities are getting people into work; UK
+# The lists: the Charity Commission's register (England and Wales), the
+# Scottish Charity Regulator's and the Charity Commission for Northern
+# Ireland's, each filtered by tools/find_orgs.py to charities whose stated
+# activities are getting people into work; UK
 # universities and councils from Wikidata; England's colleges from the
 # Department for Education's register. A list that cannot be fetched is
 # skipped with a warning and the others still go.
@@ -91,6 +93,35 @@ jobs:
             echo "::warning::the colleges list could not be fetched; skipped today"
             echo '[]' > colleges.json
           fi
+      - name: Scotland's and Northern Ireland's charities
+        # Not on the Charity Commission's register, which is England and
+        # Wales only. By 27 November every organisation on the other lists
+        # had been written to once, and a run with nobody left sends
+        # nothing. Each register is a download of its own; one that cannot
+        # be fetched or read is skipped with a warning, like the rest.
+        env:
+          OSCR_REGISTER_URL: ${{ vars.OSCR_REGISTER_URL || 'https://www.oscr.org.uk/umbraco/Surface/FormsSurface/CharityRegDownload' }}
+          CCNI_REGISTER_URL: ${{ vars.CCNI_REGISTER_URL || 'https://www.charitycommissionni.org.uk/umbraco/api/charityApi/ExportSearchResultsToCsv/?include=Linked&include=Removed' }}
+        run: |
+          register() {   # register <name> <url> <out.json>
+            rm -rf "reg-$1" && mkdir "reg-$1"
+            if curl -sSfL --max-time 300 -A "recruited/1.0 (https://recruited.org.uk; outreach list)" \
+                 -o "reg-$1/download" "$2"; then
+              if unzip -tq "reg-$1/download" >/dev/null 2>&1; then
+                unzip -o -q "reg-$1/download" -d "reg-$1"
+              else
+                mv "reg-$1/download" "reg-$1/register.csv"
+              fi
+              csv=$(find "reg-$1" -iname '*.csv' | head -1)
+              if [ -n "$csv" ] && python -m tools.find_orgs --from-file "$csv" --out "$3"; then
+                return 0
+              fi
+            fi
+            echo "::warning::the $1 charity register could not be fetched or read; skipped today"
+            echo '[]' > "$3"
+          }
+          register scotland "$OSCR_REGISTER_URL" scotland.json
+          register northern-ireland "$CCNI_REGISTER_URL" northern-ireland.json
       - name: Write to this week's
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -114,5 +145,6 @@ jobs:
             echo "::error::DATABASE_URL must be a repository secret."
             exit 1
           fi
-          python -m app.org_outreach --orgs orgs.json --orgs universities.json \
+          python -m app.org_outreach --orgs orgs.json --orgs scotland.json \
+            --orgs northern-ireland.json --orgs universities.json \
             --orgs colleges.json --orgs councils.json ${ONLY:+--only "$ONLY"}
