@@ -99,29 +99,37 @@ jobs:
         # had been written to once, and a run with nobody left sends
         # nothing. Each register is a download of its own; one that cannot
         # be fetched or read is skipped with a warning, like the rest.
+        # The download links carry a date and move, so each run looks the
+        # current one up (tools/find_orgs.py --discover); a repository
+        # variable set to a fixed link wins.
         env:
-          OSCR_REGISTER_URL: ${{ vars.OSCR_REGISTER_URL || 'https://www.oscr.org.uk/umbraco/Surface/FormsSurface/CharityRegDownload' }}
-          CCNI_REGISTER_URL: ${{ vars.CCNI_REGISTER_URL || 'https://www.charitycommissionni.org.uk/umbraco/api/charityApi/ExportSearchResultsToCsv/?include=Linked&include=Removed' }}
+          OSCR_REGISTER_URL: ${{ vars.OSCR_REGISTER_URL }}
+          CCNI_REGISTER_URL: ${{ vars.CCNI_REGISTER_URL }}
         run: |
-          register() {   # register <name> <url> <out.json>
+          register() {   # register <name> <source> <url or ""> <out.json>
             rm -rf "reg-$1" && mkdir "reg-$1"
-            if curl -sSfL --max-time 300 -A "recruited/1.0 (https://recruited.org.uk; outreach list)" \
-                 -o "reg-$1/download" "$2"; then
+            url="$3"
+            if [ -z "$url" ]; then
+              url=$(python -m tools.find_orgs --discover "$2") || url=""
+            fi
+            echo "[$1] register file: ${url:-none found}"
+            if [ -n "$url" ] && curl -sSfL --max-time 300 -A "recruited/1.0 (https://recruited.org.uk; outreach list)" \
+                 -o "reg-$1/download" "$url"; then
               if unzip -tq "reg-$1/download" >/dev/null 2>&1; then
                 unzip -o -q "reg-$1/download" -d "reg-$1"
               else
                 mv "reg-$1/download" "reg-$1/register.csv"
               fi
               csv=$(find "reg-$1" -iname '*.csv' | head -1)
-              if [ -n "$csv" ] && python -m tools.find_orgs --from-file "$csv" --out "$3"; then
+              if [ -n "$csv" ] && python -m tools.find_orgs --from-file "$csv" --out "$4"; then
                 return 0
               fi
             fi
             echo "::warning::the $1 charity register could not be fetched or read; skipped today"
-            echo '[]' > "$3"
+            echo '[]' > "$4"
           }
-          register scotland "$OSCR_REGISTER_URL" scotland.json
-          register northern-ireland "$CCNI_REGISTER_URL" northern-ireland.json
+          register scotland oscr "$OSCR_REGISTER_URL" scotland.json
+          register northern-ireland ccni "$CCNI_REGISTER_URL" northern-ireland.json
       - name: Write to this week's
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

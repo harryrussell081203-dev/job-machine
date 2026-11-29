@@ -199,7 +199,48 @@ class TestScotlandAndNorthernIreland(unittest.TestCase):
             self.assertIn(f"register {name} ", workflow)
         # Written even when a register cannot be fetched, so the run that
         # sends to the other lists never fails on a missing file.
-        self.assertIn("echo '[]' > \"$3\"", workflow)
+        self.assertIn("echo '[]' > \"$4\"", workflow)
+        # Looked up each run rather than kept: a fixed guess 404'd.
+        self.assertIn("register scotland oscr ", workflow)
+        self.assertIn("register northern-ireland ccni ", workflow)
+        self.assertIn("tools.find_orgs --discover", workflow)
+
+    # -- finding the current file --------------------------------------
+    def opener(self, pages):
+        """Stands in for urlopen: page address -> text, or an exception."""
+        def open_(request, timeout=None):
+            url = getattr(request, "full_url", request)
+            body = pages.get(url)
+            if isinstance(body, Exception) or body is None:
+                raise body or OSError(f"404 {url}")
+            return io.BytesIO(body.encode("utf-8"))
+        return open_
+
+    def test_scotlands_link_is_read_from_its_download_page(self):
+        first, second = find_orgs.DISCOVER["oscr"]
+        page = ('<a href="/media/1234/charityexport-29-november-2026.zip">'
+                'Download the register</a>')
+        url = find_orgs.discover("oscr", self.opener({second: page}))
+        self.assertEqual(url, "https://www.oscr.org.uk/media/1234/"
+                              "charityexport-29-november-2026.zip")
+
+    def test_northern_irelands_link_is_read_from_the_open_data_portal(self):
+        (api,) = find_orgs.DISCOVER["ccni"]
+        answer = json.dumps({"success": True, "result": {"resources": [
+            {"name": "Removed charities", "format": "CSV",
+             "url": "https://example.org/removed.csv"},
+            {"name": "Register of charities", "format": "CSV",
+             "url": "https://example.org/register.csv"}]}})
+        self.assertEqual(find_orgs.discover("ccni", self.opener({api: answer})),
+                         "https://example.org/register.csv")
+
+    def test_no_link_says_what_was_tried(self):
+        with self.assertRaises(find_orgs.SourceError) as caught:
+            find_orgs.discover("oscr", self.opener({}))
+        self.assertIn("404", str(caught.exception))
+        with self.assertRaises(find_orgs.SourceError):
+            first, _ = find_orgs.DISCOVER["oscr"]
+            find_orgs.discover("oscr", self.opener({first: "<p>no file</p>"}))
 
 
 class TestTheOtherLists(unittest.TestCase):
