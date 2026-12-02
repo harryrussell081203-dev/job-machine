@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Recruited{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+{# A page's own stylesheet, after the site's so it wins. Empty by default. #}
+{% block head %}{% endblock %}
 <script src="/static/understood.js?v={{ asset_version }}" defer></script>
 
 {# What a link to this site looks like when somebody shares it.
@@ -72,7 +74,9 @@
 <meta name="apple-mobile-web-app-title" content="Recruited">
 <meta name="mobile-web-app-capable" content="yes">
 </head>
-<body{% if consent_yes %} data-consent="yes"{% endif %}>
+{# body_class: set at the top of a page's own template (outside any block),
+   for the few pages with a look of their own. #}
+<body{% if consent_yes %} data-consent="yes"{% endif %}{% if body_class %} class="{{ body_class }}"{% endif %}>
 
 <header class="bar">
   {# The span is the lighter half of the wordmark. Splitting the name here
@@ -379,6 +383,9 @@ if ("serviceWorker" in navigator) {
   });
 })();
 </script>
-{% if not consent_asked %}{% include "_consent.html" %}{% endif %}
+{# no_consent_bar: set by a page where the bar would sit on the one button
+   that matters (the sign-up steps keep it low, under the thumb). The front
+   page asks; nothing is recorded until somebody answers. #}
+{% if not consent_asked and not no_consent_bar %}{% include "_consent.html" %}{% endif %}
 </body>
 </html>

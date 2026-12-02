@@ -1017,25 +1017,48 @@ START_READ_ALL = (400, 86400)
 
 
 def _start_answers(form) -> dict:
-    return {k: (form.get(k) or "").strip()[:200] for k in understood.FIELDS}
+    answers = {k: (form.get(k) or "").strip()[:200] for k in understood.FIELDS}
+    answers["radius"] = str(understood.radius(form.get("radius")))
+    return answers
 
 
-def _start_page(request: Request, *, stage: str = "describe",
+# The sign-up is five short screens, one question each (2 December). Which
+# screen a refused answer is on, so the page reopens where the fix is rather
+# than on screen one with the problem four taps away.
+START_STEP_FOR = {"role": 1, "way-not-job": 1, "place": 2, "last-job": 3,
+                  "pay": 4}
+
+
+def _start_page(request: Request, *, stage: str = "steps",
                 answers: dict | None = None, **extra):
     answers = answers or {}
+    # Under its own name: base.html prints any `error` at the top of the
+    # page, and this one belongs beside the answer it is about.
+    if "error" in extra:
+        extra["start_error"] = extra.pop("error")
     return render(request, "start.html", stage=stage, q=answers,
                   playback=understood.playback(answers),
                   missing=understood.missing(answers, understood.WORK),
                   spots_left=db.free_spots_left(),
+                  radii=understood.RADII,
+                  radius=understood.radius(answers.get("radius")),
                   campaign=pulse.campaign_of(request), **extra)
 
 
 @app.get("/start", response_class=HTMLResponse)
-def start(request: Request, boxes: str = ""):
+def start(request: Request, describe: str = ""):
+    """Five tapped screens by default; one written sentence on request.
+
+    The old first screen was a box to describe the work in a sentence, read
+    by a model. People from Instagram and Facebook opened it and left
+    without typing. The steps ask one thing at a time with most answers a
+    tap, and the sentence is still there for anybody who would rather write.
+    The old ?boxes=1 link lands on the steps, which are the same questions.
+    """
     user = current_user(request)
     if user:
         return RedirectResponse(_landing_for(user), status_code=303)
-    return _start_page(request, stage="check" if boxes else "describe")
+    return _start_page(request, stage="describe" if describe else "steps")
 
 
 @app.post("/start/read", response_class=HTMLResponse)
@@ -1044,8 +1067,9 @@ async def start_read(request: Request):
     form = await request.form()
     text = (form.get("about") or "").strip()
     if not text:
-        return _start_page(request, error="Write a sentence about the work "
-                           "you want, or fill in the boxes instead.")
+        return _start_page(request, stage="describe",
+                           error="Write a sentence about the work you want, "
+                           "or answer the questions instead.")
     read = {}
     limit, window = START_READ_PER_IP
     every, day = START_READ_ALL
@@ -1233,14 +1257,19 @@ async def start_submit(request: Request):
     answers = _start_answers(form)
     email = (form.get("email") or "").strip()
     about = (form.get("about") or "").strip()
+    # Back to the screens the answers came from: the five steps, or the
+    # questions after a written sentence.
+    stage = "steps" if form.get("flow") == "steps" else "check"
 
     def again(error: str):
         # Which kind of answer was refused, never the answer: the most
         # common one is the fix to make next.
-        views.outcome(f"start:error:{pulse.error_kind(error)}",
+        kind = pulse.error_kind(error)
+        views.outcome(f"start:error:{kind}",
                       user_agent=request.headers.get("user-agent", ""))
-        return _start_page(request, stage="check", answers=answers,
-                           about=about, email=email, error=error)
+        return _start_page(request, stage=stage, answers=answers,
+                           about=about, email=email, error=error,
+                           open_step=START_STEP_FOR.get(kind, 5))
 
     # "remote" typed as the job: ask again, with real titles to tap, rather
     # than start a search that can never find anything. See work_words.py.
@@ -1251,9 +1280,9 @@ async def start_submit(request: Request):
         answers["target_roles"] = ""
         views.outcome("start:error:way-not-job",
                       user_agent=request.headers.get("user-agent", ""))
-        return _start_page(request, stage="check", answers=answers,
+        return _start_page(request, stage=stage, answers=answers,
                            about=about, email=email, error=asked_how,
-                           suggest=suggest)
+                           suggest=suggest, open_step=1)
     try:
         Profile.from_dict(_quick_profile(answers))
     except ProfileError as exc:
@@ -2706,7 +2735,7 @@ def _quick_profile(form) -> dict:
                     if title and org else []),
         "qualifications": [], "never_claim": [],
         "locations": [location] if location else [],
-        "radius_miles": 25,
+        "radius_miles": understood.radius(s("radius")),
         "target_roles": roles,
     }
 

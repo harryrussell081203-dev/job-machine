@@ -41,8 +41,11 @@
     role: function (v) {
       return v.length < 3 ? null : ["Searching for: " + v, true];
     },
-    place: function (v) {
-      return v.length < 2 ? null : ["Jobs within 25 miles of " + v, true];
+    place: function (v, form) {
+      // The miles tapped on the sign-up, where there is a choice.
+      var r = form && form.querySelector('[name="radius"]:checked');
+      var miles = r ? r.value : "25";
+      return v.length < 2 ? null : ["Jobs within " + miles + " miles of " + v, true];
     },
     title: function (v, form) {
       var org = val(form, "last_org");
@@ -137,6 +140,8 @@
     for (var j = 0; j < forms.length; j++) {
       (function (form) {
         form.addEventListener("submit", function (ev) {
+          // Stopped by the page (a box still empty): leave the button be.
+          if (ev.defaultPrevented) return;
           var btn = ev.submitter || form.querySelector("button.btn, button[type=submit]");
           if (!btn || btn.name === "action") return;
           btn.disabled = true;

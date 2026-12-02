@@ -1,0 +1,255 @@
+/* The sign-up's own look: Harry's mood board (2 December).
+ *
+ * Cream ground, heavy black sans, big rounded colour blocks, soft pills, a
+ * black pill button low on the screen where a thumb is. Loaded by
+ * start.html's five steps only; everything is scoped to body.flowpage so no
+ * other page changes.
+ *
+ * Inter is self-hosted for the same reason as Newsreader in style.css: a
+ * link to Google Fonts would hand Google every visitor's address and make
+ * the privacy notice's "no third-party script" false. SIL Open Font
+ * License; one variable file covers every weight.
+ */
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6,
+                 U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF;
+}
+
+body.flowpage {
+  --c: #f5f1e8;        /* cream */
+  --k: #141414;        /* ink */
+  --k2: #56514a;       /* quiet ink */
+  --edge: #d6cfbf;
+  --field: #ffffff;
+  --track: #e2dccd;
+  --lav: #e6e0ff;
+  --p: #6b4cf0;        /* purple */
+  --r: #d9503f;        /* red */
+  --m: #f5c443;        /* mustard */
+  --l: #c9dc6c;        /* lime */
+  --o: #f27b4b;        /* orange */
+
+  /* The site's own tokens, pointed at these, so the header, footer, notes
+     and echo lines sit in the same palette. */
+  --bg: var(--c);
+  --panel: var(--field);
+  --panel-2: var(--field);
+  --glass: rgba(245, 241, 232, .82);
+  --ink: var(--k);
+  --ink-2: var(--k2);
+  --muted: var(--k2);
+  --line: var(--edge);
+  --line-strong: var(--edge);
+  --accent: var(--k);
+  --accent-ink: var(--c);
+
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, system-ui,
+               "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  letter-spacing: -0.011em;
+}
+
+@media (prefers-color-scheme: dark) {
+  body.flowpage {
+    --c: #161412;
+    --k: #f3eee4;
+    --k2: #b4ad9f;
+    --edge: #3a352e;
+    --field: #211e1a;
+    --track: #34302a;
+    --lav: #2c2546;
+    --glass: rgba(22, 20, 18, .82);
+  }
+}
+
+/* A sign-up is one job: the header keeps the name and loses the menu. */
+.flowpage .bar { border-bottom: 0; }
+.flowpage .bar nav { display: none; }
+.flowpage .brand { font-weight: 800; letter-spacing: -0.04em; }
+
+.flowpage main { max-width: 480px; padding: 6px max(5vw, 18px) 48px; }
+
+/* --- a step ------------------------------------------------------------ */
+.flow .fstep { display: flex; flex-direction: column; }
+/* One at a time with JavaScript: tall enough that the button sits low, near
+   the thumb, without stretching on a big screen. */
+.flow.on .fstep { min-height: min(680px, calc(100svh - 120px)); }
+/* Without it, all five as one page, each set apart. */
+.flow:not(.on) .fstep { padding-bottom: 28px; margin-bottom: 28px;
+                        border-bottom: 1.5px solid var(--edge); }
+.flow:not(.on) [data-next], .flow:not(.on) [data-back],
+.flow:not(.on) .picks, .flow:not(.on) .pickcount,
+.flow:not(.on) .paycard, .flow:not(.on) .payexact { display: none; }
+.flow.on .fstep:not(.typed) .paytext { display: none; }
+.flow.on .fstep.typed .paycard, .flow.on .fstep.typed .payexact { display: none; }
+.fgrow { flex: 1; min-height: 16px; }
+
+.ftop { display: flex; justify-content: space-between; align-items: center;
+        margin: 6px 0 12px; }
+.fcount { font-size: 13.5px; font-weight: 600; color: var(--k2); }
+.flow .circ {
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  border: 1.5px solid var(--edge); background: var(--field); color: var(--k);
+}
+.flow .circ:hover { opacity: 1; color: var(--k); border-color: var(--k); }
+.flow .circ svg { width: 16px; height: 16px; }
+
+.prog { display: flex; gap: 5px; margin: 0 0 24px; }
+.prog i { flex: 1; height: 5px; border-radius: 5px; background: var(--track); }
+.prog i.on { background: var(--k); }
+
+.flow h1 {
+  font-family: inherit; font-weight: 900; font-variation-settings: normal;
+  font-size: clamp(32px, 9vw, 42px); line-height: 1.02;
+  letter-spacing: -0.04em; margin: 0 0 10px; text-wrap: balance;
+}
+.flow .sub { font-size: 16.5px; line-height: 1.4; color: var(--k2);
+             margin: 0 0 22px; }
+
+/* --- answers ------------------------------------------------------------ */
+.flow label.field {
+  display: block; margin: 0 0 14px;
+  font-size: 14px; font-weight: 600; color: var(--k); letter-spacing: -0.01em;
+}
+.flow label.field input {
+  margin-top: 7px; font-family: inherit; font-size: 17px; font-weight: 500;
+  line-height: 1.3;
+  padding: 16px 18px; border-radius: 18px;
+  border: 1.5px solid var(--edge); background: var(--field); color: var(--k);
+}
+.flow label.field input:focus {
+  border-color: var(--k);
+  box-shadow: 0 0 0 4px rgba(107, 76, 240, .25);
+}
+.flow label.field .hint { display: block; margin-top: 6px; font-weight: 400; }
+.flow .fhelp { font-size: 14px; color: var(--k2); margin: -4px 0 0; }
+
+/* The buttons. The site's own rules give every button a pill, a press and
+   a hover colour; these keep the press and set the rest. */
+.flow .btn {
+  width: 100%; margin-top: 18px; padding: 19px 22px; border: 0;
+  border-radius: 32px; background: var(--k); color: var(--c);
+  font: inherit; font-size: 17px; font-weight: 700; letter-spacing: -0.015em;
+}
+.flow .btn:hover { opacity: .9; color: var(--c); }
+.flow .btn:focus-visible, .flow .pill:focus-visible, .flow .circ:focus-visible {
+  outline: 3px solid var(--p); outline-offset: 2px;
+}
+
+.pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.flow .pill {
+  flex: none; width: auto; padding: 10px 14px; border-radius: 22px;
+  border: 1.5px solid var(--edge); background: var(--field); color: var(--k);
+  font: inherit; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.flow .pill:hover { opacity: 1; color: var(--k); border-color: var(--k); }
+.flow .pill.lav { background: var(--lav); border-color: var(--lav); }
+.flow .pill.on, .flow .pill[aria-pressed="true"] {
+  background: var(--p); border-color: var(--p); color: #fff;
+}
+.flow .pill.on:hover, .flow .pill[aria-pressed="true"]:hover { color: #fff; }
+.pickcount { font-size: 13.5px; color: var(--k2); margin: 10px 0 16px;
+             min-height: 1.5em; }
+.pickcount.full { color: var(--r); font-weight: 600; }
+
+/* --- how far: three colour blocks, plain radio buttons underneath -------- */
+.miles { border: 0; padding: 0; margin: 8px 0 0; min-width: 0;
+         display: grid; gap: 9px; }
+.miles legend { font-size: 14px; font-weight: 600; padding: 0; margin: 0 0 9px; }
+.flow label.mile { position: relative; display: block; margin: 0; cursor: pointer; }
+.mile input { position: absolute; inset: 0; width: 100%; height: 100%;
+              margin: 0; opacity: 0; cursor: pointer; }
+.mile > span {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  border-radius: 24px; padding: 14px 16px 14px 20px;
+  outline: 3px solid transparent; outline-offset: -3px;
+  transition: outline-color .15s ease, transform .12s ease;
+}
+.mile b { display: block; font-weight: 900; font-size: 23px;
+          letter-spacing: -0.03em; line-height: 1.1; }
+.mile small { display: block; font-size: 14px; color: inherit; opacity: .88; }
+.mile i { width: 34px; height: 34px; border-radius: 50%; flex: none;
+          border: 2px solid currentColor; display: grid; place-items: center;
+          font-style: normal; opacity: .55; }
+.mile.c1 > span { background: var(--p); color: #fff; }
+.mile.c2 > span { background: var(--r); color: #fff; }
+.mile.c3 > span { background: var(--m); color: #141414; }
+.mile input:checked + span { outline-color: var(--k); }
+.mile input:checked + span i { opacity: 1; background: #141414; border-color: #141414; }
+.mile input:checked + span i::after {
+  content: ""; width: 11px; height: 6px; margin-top: -3px;
+  border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg);
+}
+.mile input:focus-visible + span { box-shadow: 0 0 0 3px var(--c), 0 0 0 6px var(--p); }
+.mile input:active + span { transform: scale(.985); }
+
+/* --- the pay floor: a mustard card with the figure large ---------------- */
+.paycard { background: var(--m); color: #141414; border-radius: 30px;
+           padding: 16px 18px 18px; }
+.paycard .unit { justify-content: center; margin-bottom: 18px; }
+.paycard .pill { background: rgba(255, 255, 255, .55); border-color: transparent;
+                 color: #141414; }
+.paycard .pill:hover { color: #141414; border-color: #141414; }
+.paycard .pill[aria-pressed="true"] { background: #141414; border-color: #141414;
+                                      color: #fff; }
+.big { display: block; text-align: center; font-weight: 900;
+       font-size: clamp(54px, 16vw, 68px); line-height: 1;
+       letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.per { text-align: center; font-size: 15px; margin: 6px 0 14px; max-width: none; }
+.paycard input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 44px;
+  background: transparent; cursor: pointer; margin: 0; padding: 0; border: 0;
+}
+.paycard input[type=range]::-webkit-slider-runnable-track {
+  height: 10px; border-radius: 10px;
+  background: linear-gradient(90deg, #141414 var(--f, 12%), rgba(0, 0, 0, .16) var(--f, 12%));
+}
+.paycard input[type=range]::-moz-range-track { height: 10px; border-radius: 10px;
+                                                background: rgba(0, 0, 0, .16); }
+.paycard input[type=range]::-moz-range-progress { height: 10px; border-radius: 10px;
+                                                   background: #141414; }
+.paycard input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 32px; height: 32px;
+  margin-top: -11px; border-radius: 50%; background: #fff;
+  border: 4px solid #141414;
+}
+.paycard input[type=range]::-moz-range-thumb { width: 24px; height: 24px;
+  border-radius: 50%; background: #fff; border: 4px solid #141414; }
+.paycard input[type=range]:focus-visible { outline: 3px solid #141414;
+                                           outline-offset: 2px; border-radius: 12px; }
+.ends { display: flex; justify-content: space-between; font-size: 13px;
+        font-weight: 600; }
+
+/* --- what happens next: a purple card ---------------------------------- */
+.nextcard { list-style: none; margin: 8px 0 0; padding: 18px;
+            background: var(--p); color: #fff; border-radius: 28px;
+            display: grid; gap: 12px; }
+.nextcard li { display: flex; gap: 12px; align-items: flex-start;
+               font-size: 15.5px; line-height: 1.35; }
+.nextcard b { display: grid; place-items: center; flex: none;
+              width: 26px; height: 26px; border-radius: 50%;
+              background: #fff; color: var(--p); font-size: 13px; }
+
+/* --- small print and other ways --------------------------------------- */
+.falt { text-align: center; font-size: 14.5px; color: var(--k2);
+        margin: 16px auto 0; max-width: none; }
+.falt a { color: var(--k); font-weight: 700; }
+.flow .linkish { background: none; border: 0; padding: 0; color: var(--k);
+                 font: inherit; font-weight: 700; text-decoration: underline;
+                 text-underline-offset: 3px; white-space: normal; }
+.flow .linkish:hover { opacity: .75; color: var(--k); }
+.fsmall { text-align: center; font-size: 13px; color: var(--k2);
+          margin: 14px auto 0; max-width: 40ch; }
+.fsmall a { color: var(--k); }
+
+.flow .note { border-radius: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mile > span, .flow .btn { transition: none; }
+}

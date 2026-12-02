@@ -1,16 +1,167 @@
 {% extends "base.html" %}
 {% from "_understood.html" import understood %}
+{# The five steps have a look of their own (static/flow.css): Harry's mood
+   board - cream, heavy black type, colour blocks, pills. The other stages
+   keep the site's. #}
+{% set body_class = "flowpage" if stage == "steps" else "" %}
+{% set no_consent_bar = stage == "steps" %}
 {% block title %}Start &middot; Recruited{% endblock %}
+{% block head %}{% if stage == "steps" %}<link rel="stylesheet" href="/static/flow.css?v={{ asset_version }}">{% endif %}{% endblock %}
 {% block content %}
 
-{# Two steps and a tap, in the order that keeps people going: the work first,
-   said back so they can see it was understood, then the email address as
-   the way to switch it on. See the note above /start in main.py for why the
-   account comes last. #}
+{# The work first, then the email address as the way to switch it on. See
+   the note above /start in main.py for why the account comes last. #}
 
 {% set q = q or {} %}
 
-{% if stage == "describe" %}
+{% if stage == "steps" %}
+
+{# FIVE SCREENS, ONE QUESTION EACH. One form underneath, posting the same
+   answers the questions always did, so the server checks them with the same
+   Profile. With JavaScript the screens come one at a time (static/flow.js);
+   without it they are one page, top to bottom, and still work. A refused
+   answer reopens on the screen it came from (START_STEP_FOR in main.py). #}
+{% set back_svg %}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>{% endset %}
+{% set picks = suggest or ["Warehouse operative", "Electrician", "Maintenance engineer",
+                           "HGV driver", "Care assistant", "Admin assistant",
+                           "Customer service", "Labourer", "Chef",
+                           "Field service engineer"] %}
+{% set opened = open_step or 1 %}
+{% set miles_words = {10: "Close to home", 25: "A short drive", 50: "Worth the trip"} %}
+
+<form method="post" action="/start{% if campaign %}?c={{ campaign }}{% endif %}#starterror"
+      class="flow" id="flow" data-open="{{ opened }}" data-busy="Setting it up&hellip;">
+  <input type="hidden" name="flow" value="steps">
+  <input type="hidden" name="about" value="{{ about or '' }}">
+
+  {% for n in range(1, 6) %}
+  <section class="fstep" data-step="{{ n }}" aria-label="Step {{ n }} of 5">
+    <div class="ftop">
+      {% if n == 1 %}
+        <a class="circ" href="/" aria-label="Back to the front page">{{ back_svg }}</a>
+      {% else %}
+        <button type="button" class="circ" data-back aria-label="Back">{{ back_svg }}</button>
+      {% endif %}
+      <span class="fcount">{{ n }} of 5</span>
+    </div>
+    <div class="prog" aria-hidden="true">{% for i in range(1, 6) %}<i{% if i <= n %} class="on"{% endif %}></i>{% endfor %}</div>
+
+    {% if n == 1 %}
+      <h1>What job do you want next?</h1>
+      <p class="sub">Tap up to three, or type your own.</p>
+    {% elif n == 2 %}
+      <h1>Where do you want to work?</h1>
+      <p class="sub">Your town, and how far you&rsquo;ll travel.</p>
+    {% elif n == 3 %}
+      <h1>What was your last job?</h1>
+      <p class="sub">Any job counts. It shows you&rsquo;ve worked.</p>
+    {% elif n == 4 %}
+      <h1>What&rsquo;s the least you&rsquo;d take?</h1>
+      <p class="sub">We skip jobs that pay less.</p>
+    {% else %}
+      <h1>Where should employers reply?</h1>
+      <p class="sub">Your name signs every letter. Replies come to you.</p>
+    {% endif %}
+
+    {% if start_error and opened == n %}<div class="note bad" id="starterror">{{ start_error }}</div>{% endif %}
+
+    {% if n == 1 %}
+      <div class="pills picks" role="group" aria-label="Jobs to tap">
+        {% for t in picks %}<button type="button" class="pill lav" data-pick="{{ t }}" aria-pressed="false">{{ t }}</button>{% endfor %}
+      </div>
+      <p class="pickcount" id="pickcount" aria-live="polite"></p>
+      <label class="field">Job title
+        <input type="text" name="target_roles" required data-echo="role"
+               autocomplete="organization-title"
+               placeholder="e.g. electrician, HGV driver"
+               value="{{ q.target_roles or '' }}"></label>
+      <p class="fhelp">The title an employer would put on the advert.</p>
+      <div class="fgrow"></div>
+      <button type="button" class="btn" data-next>Show me these jobs</button>
+      <p class="falt"><a href="/start?describe=1{% if campaign %}&amp;c={{ campaign }}{% endif %}" data-pulse="start:describe">Rather say it in a sentence?</a>
+        &middot; <a href="/login">Sign in</a></p>
+
+    {% elif n == 2 %}
+      <label class="field">Town or city
+        <input type="text" name="location" required data-echo="place"
+               autocomplete="address-level2" placeholder="e.g. Aberdeen"
+               value="{{ q.location or '' }}"></label>
+      <fieldset class="miles">
+        <legend>How far you&rsquo;ll travel</legend>
+        {% for m in radii %}
+          <label class="mile c{{ loop.index }}">
+            <input type="radio" name="radius" value="{{ m }}"{% if m == radius %} checked{% endif %}>
+            <span><span><b>{{ m }} miles</b><small>{{ miles_words.get(m, "") }}</small></span><i aria-hidden="true"></i></span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      <div class="fgrow"></div>
+      <button type="button" class="btn" data-next>Search my area</button>
+
+    {% elif n == 3 %}
+      <label class="field">What you did
+        <input type="text" name="last_title" required data-echo="title"
+               placeholder="e.g. forklift driver" value="{{ q.last_title or '' }}"></label>
+      <label class="field">Who it was with
+        <input type="text" name="last_org" required data-echo="org"
+               placeholder="e.g. Tesco" value="{{ q.last_org or '' }}"></label>
+      <p class="fhelp">Letters only say what you tell us. Nothing is made up.</p>
+      <div class="fgrow"></div>
+      <button type="button" class="btn" data-next>Add my experience</button>
+
+    {% elif n == 4 %}
+      {# The card and slider are drawn by flow.js, which writes the figure
+         into the box below; without it the box is the question. #}
+      <div class="paycard" id="paycard">
+        <div class="pills unit" role="group" aria-label="Paid by">
+          <button type="button" class="pill" data-unit="year" aria-pressed="true">A year</button>
+          <button type="button" class="pill" data-unit="hour" aria-pressed="false">An hour</button>
+        </div>
+        <output class="big" id="paybig" for="payslide">&pound;25,000</output>
+        <p class="per" id="payper">a year, at least</p>
+        <input type="range" id="payslide" min="15000" max="100000" step="1000" value="25000"
+               aria-label="The least you'd take">
+        <div class="ends"><span id="paylo">&pound;15k</span><span id="payhi">&pound;100k</span></div>
+      </div>
+      <p class="falt payexact"><button type="button" class="linkish" data-paytype>Type an exact figure</button></p>
+      <label class="field paytext">The least you&rsquo;d work for
+        <input type="text" name="min_pay" required inputmode="decimal" data-echo="pay"
+               placeholder="e.g. 24000 a year, or 12.50 an hour"
+               value="{{ q.min_pay or '' }}"></label>
+      <div class="fgrow"></div>
+      <button type="button" class="btn" data-next>Set my floor</button>
+
+    {% else %}
+      <label class="field">Your name
+        <input type="text" name="name" required autocomplete="name"
+               data-echo="name" value="{{ q.name or '' }}"></label>
+      <label class="field">Phone number
+        <input name="phone" required type="tel" autocomplete="tel"
+               data-echo="phone" value="{{ q.phone or '' }}"></label>
+      <label class="field">Email
+        <input name="email" required type="email" autocomplete="email"
+               inputmode="email" data-echo="email" placeholder="you@example.com"
+               value="{{ email or '' }}">
+        <small class="hint">How you sign in. No password to remember.</small></label>
+      <ol class="nextcard">
+        <li><b>1</b>It finds jobs that match, every weekday.</li>
+        <li><b>2</b>You connect your email, so letters come from you.</li>
+        <li><b>3</b>Employers reply straight to your inbox.</li>
+      </ol>
+      <div class="fgrow"></div>
+      <button class="btn" type="submit">Start my search</button>
+      <p class="fsmall">
+        {%- if spots_left %}<b>Free for life</b>: one of the last
+          {{ spots_left }} free place{{ '' if spots_left == 1 else 's' }}. No card.
+        {%- else %}{{ config.PRICE_LABEL }}, cancel any time.{% endif %}
+        By carrying on you agree to the <a href="/terms">terms</a> and the
+        <a href="/privacy">privacy notice</a>.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</form>
+
+{% elif stage == "describe" %}
 
 <p class="steplabel">Step 1 of 2</p>
 <h1>What work do you want?</h1>
@@ -25,7 +176,7 @@
   <li><b>The least you&rsquo;d take</b> <span>e.g. &pound;12 an hour, or &pound;24,000 a year</span></li>
 </ol>
 
-{% if error %}<div class="note bad" id="starterror">{{ error }}</div>{% endif %}
+{% if start_error %}<div class="note bad" id="starterror">{{ start_error }}</div>{% endif %}
 
 <form method="post" action="/start/read{% if campaign %}?c={{ campaign }}{% endif %}" class="quick" data-busy="Reading what you wrote&hellip;">
   <label for="about" class="sr-only">The work you want</label>
@@ -37,7 +188,7 @@
     starts.</p>
   <button class="btn">Next</button>
 </form>
-<p class="hint"><a href="/start?boxes=1" data-pulse="start:boxes">I'd rather answer questions</a></p>
+<p class="hint"><a href="/start{% if campaign %}?c={{ campaign }}{% endif %}" data-pulse="start:boxes">I'd rather answer questions</a></p>
 
 {% else %}
 
@@ -51,7 +202,7 @@
 {% endif %}
 
 {% if note %}<div class="note">{{ note }}</div>{% endif %}
-{% if error %}<div class="note bad" id="starterror">{{ error }}</div>{% endif %}
+{% if start_error %}<div class="note bad" id="starterror">{{ start_error }}</div>{% endif %}
 
 <form method="post" action="/start{% if campaign %}?c={{ campaign }}{% endif %}#starterror" class="quick" data-busy="Setting it up&hellip;">
   <input type="hidden" name="about" value="{{ about or '' }}">
@@ -143,12 +294,15 @@
 
 {% endif %}
 
+{% if stage != "steps" %}
 <p class="hint">Already have an account? <a href="/login">Sign in</a>.</p>
+{% endif %}
 
 {# Where people stop on this page, and why (app/pulse.py). #}
-<script>document.body.setAttribute("data-pulse-page", "{{ 'start-describe' if stage == 'describe' else 'start-check' }}");</script>
+<script>document.body.setAttribute("data-pulse-page", "start-{{ stage }}");</script>
+{% if stage == "steps" %}<script src="/static/flow.js?v={{ asset_version }}" defer></script>{% endif %}
 <script src="/static/pulse.js?v={{ asset_version }}" defer></script>
-{% if stage == "describe" %}
+{% if stage in ("describe", "steps") %}
   {% set why_page = "start" %}{% set why_after = 45 %}
   {% include "_why.html" %}
 {% endif %}
