@@ -871,13 +871,15 @@ def login_submit(request: Request, email: str = Form("")):
     allowed = ratelimit.hit(f"login:email:{address}", limit=limit, window=window)
     allowed &= ratelimit.hit(f"login:ip:{ratelimit.client_ip(request)}",
                              limit=ip_limit, window=ip_window)
+    link_id = auth.new_link_id()
     if not allowed:
         # Same wording as success. Saying "rate limited" would confirm the
         # address exists, and would tell an abuser exactly what they hit.
-        return render(request, "login.html", sent=email.strip())
+        return _code_page(request, address, link_id, sent=email.strip())
 
     try:
-        auth.send_login_email(address, auth.make_login_link(address))
+        auth.send_login_email(address, auth.make_login_link(address, link_id),
+                              code=auth.login_code(address, link_id))
     except Exception:
         # The user is told nothing useful on purpose, but the operator has to
         # be able to tell a rejected password from a blocked port. Without
@@ -900,7 +902,63 @@ def login_submit(request: Request, email: str = Form("")):
     #
     # The property that actually matters - an identical response either way -
     # is untouched, and asserted in the tests.
-    return render(request, "login.html", sent=email.strip())
+    return _code_page(request, address, link_id, sent=email.strip())
+
+
+def _code_page(request: Request, address: str, link_id: str, **ctx):
+    """"Check your email", with a box for the code, and the cookie that
+    lets this browser - and only this one - use it. See auth.login_code."""
+    response = render(request, "login.html", code_box=True, **ctx)
+    response.set_cookie(auth.CODE_COOKIE, auth.code_cookie(address, link_id),
+                        max_age=config.MAGIC_LINK_MAX_AGE, httponly=True,
+                        samesite="lax", secure=not config.DEV)
+    return response
+
+
+LOGIN_CODE_TRIES = (5, 900)          # wrong codes allowed per code
+LOGIN_CODE_PER_IP = (30, 3600)
+
+
+@app.post("/login/code", response_class=HTMLResponse)
+def login_code_submit(request: Request, code: str = Form("")):
+    """The six digits from the email, typed where they were asked for."""
+    pending = auth.read_code_cookie(request.cookies.get(auth.CODE_COOKIE))
+    if not pending:
+        user = current_user(request)
+        if user:
+            return RedirectResponse(_landing_for(user), status_code=303)
+        return render(request, "login.html", spots_left=db.free_spots_left(),
+                      error="That code has run out (they last fifteen "
+                            "minutes). Put your email in again for a new one.")
+    email, link_id = pending
+    tries, window = LOGIN_CODE_TRIES
+    ip_tries, ip_window = LOGIN_CODE_PER_IP
+    allowed = ratelimit.hit(f"code:{link_id}", limit=tries, window=window)
+    allowed &= ratelimit.hit(f"code:ip:{ratelimit.client_ip(request)}",
+                             limit=ip_tries, window=ip_window)
+    if not allowed:
+        return render(request, "login.html", spots_left=db.free_spots_left(),
+                      error="Too many wrong codes. Put your email in again "
+                            "and we will send a new one.")
+    if not auth.check_code(email, link_id, code):
+        views.outcome("login:code:wrong",
+                      user_agent=request.headers.get("user-agent", ""))
+        return render(request, "login.html", sent=email, code_box=True,
+                      code_error="That code is not right. Check the newest "
+                                 "email from Recruited and try again.")
+    if not db.claim_token(link_id):
+        # Spent already - most likely the link in the same email was tapped.
+        user = current_user(request)
+        if user:
+            return RedirectResponse(_landing_for(user), status_code=303)
+        return render(request, "login.html", spots_left=db.free_spots_left(),
+                      error="That code has been used. Put your email in "
+                            "again for a new one.")
+    views.outcome("login:code:in",
+                  user_agent=request.headers.get("user-agent", ""))
+    response = _signed_in(request, email, link_id)
+    response.delete_cookie(auth.CODE_COOKIE)
+    return response
 
 
 def _landing_for(user) -> str:
@@ -936,6 +994,12 @@ def verify(request: Request, token: str = ""):
                       error="That link has already been used, or it is more "
                             "than fifteen minutes old. Pop your email in "
                             "again and we will send a fresh one.")
+    return _signed_in(request, email, link_id)
+
+
+def _signed_in(request: Request, email: str, link_id: str):
+    """Everything a proven address gets, by link or by code: the account
+    (made if new), confirmed, the session cookie, and the right first page."""
     existed = db.get_user_by_email(email) is not None
     user = db.get_or_create_user(email)
     # Tapping a link sent to the address proves it, so an account made on
@@ -1314,7 +1378,8 @@ async def start_submit(request: Request):
         db.save_signup_draft(link_id, address, answers)
         try:
             auth.send_login_email(address, auth.make_login_link(address, link_id),
-                                  waiting=understood.for_email(answers))
+                                  waiting=understood.for_email(answers),
+                                  code=auth.login_code(address, link_id))
         except Exception:
             log.exception("start: sign-in email could not be sent")
             return again("Something went wrong sending your link. It is our "
@@ -1322,7 +1387,8 @@ async def start_submit(request: Request):
         views.outcome("start:sent",
                       user_agent=request.headers.get("user-agent", ""))
     # Same screen whether or not it was rate limited, as on /login.
-    response = render(request, "login.html", sent=email, waiting=waiting)
+    response = _code_page(request, address, link_id, sent=email,
+                          waiting=waiting)
     response.set_cookie(START_COOKIE, link_id, max_age=86400, httponly=True,
                         samesite="lax", secure=not config.DEV)
     return response
@@ -2492,7 +2558,8 @@ def robots():
     # Disallow by prefix, so /setup/mail and /applications/3/outcome are
     # covered without listing every route that will ever exist.
     for path in ("/dashboard", "/drafts", "/applications", "/setup", "/profile",
-                 "/account", "/admin", "/cv", "/auth", "/billing", "/status"):
+                 "/settings", "/account", "/admin", "/cv", "/auth", "/billing",
+                 "/status"):
         lines.append(f"Disallow: {path}")
     # NAMED, THOUGH `*` ALREADY ALLOWS THEM.
     #
@@ -3038,6 +3105,20 @@ async def save_sending(request: Request):
         return blocked
 
     form = await request.form()
+    needs_mail = _save_sending(user, form)
+    if needs_mail:
+        return needs_mail
+    return RedirectResponse("/setup", status_code=303)
+
+
+# The "wait before sending" choices, in order; the settings page's slider
+# moves along these rather than through every minute of a day.
+HOLD_STEPS = (0, 30, 60, 180, 720, 1440)
+
+
+def _save_sending(user, form):
+    """The sending rules from either form. Returns a response only when
+    automatic sending was asked for without a mailbox to send from."""
     auto = 1 if form.get("auto_send") else 0
 
     if auto and not db.get_mail_account(user["id"]):
@@ -3056,13 +3137,17 @@ async def save_sending(request: Request):
     ceiling = (config.ABSOLUTE_DAILY_CAP if form.get("accept_volume_risk")
                else config.MAX_DAILY_CAP)
 
+    hold = clamp("hold_minutes", 60, 0, 1440)
+    if form.get("hold_step") not in (None, ""):
+        hold = HOLD_STEPS[clamp("hold_step", 2, 0, len(HOLD_STEPS) - 1)]
+
     db.save_send_settings(
         user["id"], auto_send=auto,
         # Ceilings, not suggestions. A user who types 500 into the daily cap
         # is not making a considered decision about their own reputation, and
         # the form's own max attribute is a hint to a browser rather than a
         # rule - anything can POST here.
-        hold_minutes=clamp("hold_minutes", 60, 0, 1440),
+        hold_minutes=hold,
         daily_cap=clamp("daily_cap", 12, 1, ceiling),
         search_days=clamp("search_days", 2, 1, config.MAX_SEARCH_DAYS),
         min_score=clamp("min_score", config.DEFAULT_MATCH_BAR,
@@ -3072,7 +3157,86 @@ async def save_sending(request: Request):
         audience=(form.get("audience") if form.get("audience") in db.AUDIENCES
                   else "both"),
         work_types=db.clean_work_types(form.getlist("work_types")))
-    return RedirectResponse("/setup", status_code=303)
+    return None
+
+
+# ----------------------------------------------------------------------
+# settings: every rule the search runs on, on one page
+# ----------------------------------------------------------------------
+# What each priority means, in the words the settings page uses. The keys
+# are the Profile's own (jobseeker/profile.py KNOWN_PRIORITIES).
+PRIORITY_WORDS = (
+    ("money", "Pay", "Better-paid jobs score higher."),
+    ("contract", "Contract work", "Contract and fixed-term jobs are welcome."),
+    ("travel", "Travel", "Jobs with travel or time away are welcome."),
+    ("progression", "Progression", "Jobs with a path upwards score higher."),
+    ("stability", "Stability", "Permanent, steady jobs score higher."),
+    ("hours", "Hours", "Regular, sensible hours score higher."),
+    ("location", "Close to home", "Nearer jobs score higher."),
+    ("training", "Training", "Jobs that train you score higher."),
+)
+
+
+def _settings_page(request: Request, user, **extra):
+    return render(request, "settings.html", user=user,
+                  profile=extra.pop("profile", None) or db.load_profile(user["id"]),
+                  settings=db.get_send_settings(user["id"]),
+                  mail=db.get_mail_account(user["id"]),
+                  hold_steps=HOLD_STEPS, priority_words=PRIORITY_WORDS,
+                  **extra)
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, saved: str = ""):
+    user, blocked = _gate(request)
+    if blocked:
+        return blocked
+    return _settings_page(request, user, saved=bool(saved))
+
+
+@app.post("/settings", response_class=HTMLResponse)
+async def settings_save(request: Request):
+    """The search and the sending rules together, checked by the same
+    Profile the machine runs on before anything is kept."""
+    user, blocked = _gate(request)
+    if blocked:
+        return blocked
+    form = await request.form()
+
+    profile = db.load_profile(user["id"])
+    if profile:
+        def num(name, high):
+            try:
+                raw = str(form.get(name) or "0").replace(",", "").replace("£", "")
+                return max(0, min(high, int(float(raw))))
+            except ValueError:
+                return 0
+        updated = dict(profile)
+        roles, ways = work_words.split(_items(form.get("target_roles") or ""))
+        known = {k for k, _, _ in PRIORITY_WORDS}
+        priorities = [p for p in form.getlist("priorities") if p in known]
+        updated.update({
+            "target_roles": roles,
+            "locations": _items(form.get("locations") or ""),
+            "radius_miles": understood.radius(form.get("radius_miles")),
+            "min_salary_annual": num("min_salary_annual", 500_000),
+            "min_rate_hourly": num("min_rate_hourly", 500),
+            "priorities": priorities,
+            "wants_travel": "travel" in priorities,
+            "wants_contract": "contract" in priorities or "contract" in ways,
+        })
+        try:
+            Profile.from_dict(updated)
+        except ProfileError as exc:
+            # Nothing kept: a half-saved page is worse than a refused one.
+            return _settings_page(request, user, profile=updated,
+                                  error=_friendly(str(exc)))
+        db.save_profile(user["id"], updated)
+
+    needs_mail = _save_sending(user, form)
+    if needs_mail:
+        return needs_mail
+    return RedirectResponse("/settings?saved=1#saved", status_code=303)
 
 
 @app.get("/setup/mail", response_class=HTMLResponse)

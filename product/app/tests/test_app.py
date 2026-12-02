@@ -587,7 +587,7 @@ class TestLoginRateLimit(AppTestCase):
 
     def test_repeated_requests_to_one_address_stop_sending(self):
         sent = []
-        self.main.auth.send_login_email = lambda a, l: sent.append(a)
+        self.main.auth.send_login_email = lambda a, l, **k: sent.append(a)
 
         for _ in range(5):
             r = self.client.post("/login", data={"email": "victim@example.com"})
@@ -602,7 +602,7 @@ class TestLoginRateLimit(AppTestCase):
 
     def test_one_machine_cannot_walk_a_list_of_addresses(self):
         sent = []
-        self.main.auth.send_login_email = lambda a, l: sent.append(a)
+        self.main.auth.send_login_email = lambda a, l, **k: sent.append(a)
 
         for i in range(25):
             self.client.post("/login", data={"email": f"target{i}@example.com"})
@@ -611,7 +611,7 @@ class TestLoginRateLimit(AppTestCase):
 
     def test_the_limiter_does_not_block_a_normal_person(self):
         sent = []
-        self.main.auth.send_login_email = lambda a, l: sent.append(a)
+        self.main.auth.send_login_email = lambda a, l, **k: sent.append(a)
         for _ in range(3):
             self.client.post("/login", data={"email": "sam@example.com"})
         self.assertEqual(len(sent), 3)
@@ -1220,7 +1220,8 @@ class TestGettingIn(AppTestCase):
         page = self.client.post("/login", data={"email": "new@example.com"}).text
         self.assertIn("Check your email", page)
         self.assertIn("Recruited", page)
-        self.assertIn("Your sign-in link", page, "the subject is not quoted")
+        self.assertIn("is your Recruited sign-in code", page,
+                      "the subject is not quoted")
 
     def test_it_warns_about_spam_before_they_give_up(self):
         """A young sending domain lands in spam constantly, and somebody who

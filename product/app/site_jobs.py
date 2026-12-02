@@ -43,7 +43,13 @@ def _mailbox():
     return mailbox_check.send_due()
 
 
-JOBS = {"nudge": _nudge, "tips": _tips, "mailbox": _mailbox}
+def _welcome_back():
+    from . import welcome_back
+    return welcome_back.send_due()
+
+
+JOBS = {"nudge": _nudge, "tips": _tips, "mailbox": _mailbox,
+        "welcome_back": _welcome_back}
 
 
 def token(job: str) -> str:

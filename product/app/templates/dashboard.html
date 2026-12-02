@@ -60,10 +60,10 @@
          <a href="/setup/mail">Connect a mailbox</a></p>
     {% elif not machine.auto_send %}
       <p><b>Writing, not sending.</b> Letters wait here for you to send.
-         <a href="/setup#rules">Turn on automatic sending</a></p>
+         <a href="/settings">Turn on automatic sending</a></p>
     {% elif machine.paused %}
       <p><b>Paused.</b> Nothing will go out until you start it again.
-         <a href="/setup#rules">Settings</a></p>
+         <a href="/settings">Settings</a></p>
     {% else %}
       <p><b>On.</b>
         {%- if machine.sent_today %} {{ machine.sent_today }} sent today, {{ machine.left_today }} left.
@@ -79,7 +79,7 @@
          queue.{% endif %}
          {%- if machine.last_looked_at %} Last looked for work
          {{ machine.last_looked_at | ago }}.{% endif %}
-         <a href="/setup#rules">Change</a></p>
+         <a href="/settings">Change</a></p>
       </details>
     {% endif %}
     {% if not auto and machine.last_sent_at %}

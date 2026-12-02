@@ -40,7 +40,7 @@ EVENTS = (
     {f"land:scroll:{s}" for s in SCROLL}
     | {f"land:cta:{c}" for c in CTAS}
     | {"land:try", "start:typing", "start:next", "start:boxes",
-       "start:describe",
+       "start:describe", "land:signin",
        "start:left:describe-empty", "start:left:describe-typed",
        "start:left:check", "why:shown", "why:dismissed"}
     # The five-step sign-up: each step reached, and the one left on.
