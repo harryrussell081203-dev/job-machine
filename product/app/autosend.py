@@ -181,7 +181,10 @@ def send_due_for_user(user_id: int, *, now=None, sender=None,
         where = db.mail_key(draft["to_email"] or "")
         if (key in done_now or (where and where in done_now)
                 or not db.may_contact(user_id, company,
-                                      draft["to_email"] or "")):
+                                      draft["to_email"] or "",
+                                      advertiser=db._col(draft, "advertiser") or "",
+                                      title=db._col(draft, "job_title") or "",
+                                      draft_id=draft["id"])):
             # Not a failure: the rule worked. Take it off the queue so it does
             # not come back every sweep.
             db.mark_draft(user_id, draft["id"], "skipped")

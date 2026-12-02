@@ -218,7 +218,10 @@ def run_for_user(user_id: int, *, ai=None, session=None,
             report.blocked += 1
             db.mark_seen(user_id, listing.external_id,
                          "you asked never to contact this employer")
-        elif db.already_contacted(user_id, listing.company):
+        elif db.already_contacted(user_id, listing.company) and not (
+                getattr(listing, "advertiser", "") == "agency"
+                and db.agency_may_hear_again(user_id, listing.company, "",
+                                             listing.title)):
             report.already_contacted += 1
             db.mark_seen(user_id, listing.external_id,
                          "you have already written to this employer")
@@ -389,7 +392,11 @@ def _draft_one(user_id, listing, profile, ai, session, report,
     # The address is only known now, and a second name for an employer
     # already written to (an agency's trading name, a parent company) is
     # caught here, before a model is paid to write to them again.
-    if db.mail_contacted(user_id, contact.get("email") or ""):
+    if db.mail_contacted(user_id, contact.get("email") or "") and not (
+            getattr(listing, "advertiser", "") == "agency"
+            and db.agency_may_hear_again(user_id, listing.company,
+                                         contact.get("email") or "",
+                                         listing.title)):
         report.already_contacted += 1
         db.mark_seen(user_id, listing.external_id,
                      "you have already written to this address or domain")
