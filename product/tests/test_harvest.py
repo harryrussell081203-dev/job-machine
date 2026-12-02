@@ -355,3 +355,14 @@ class TestClearanceInTheAdvertText(unittest.TestCase):
         """Somebody who holds SC wants exactly these adverts."""
         self.assertIsNone(h.not_worth_applying(
             self.advert("Active SC required."), ["sales executive"]))
+
+
+class TestTheRadiusIsInTheBoardsUnits(unittest.TestCase):
+    def test_adzuna_is_asked_in_kilometres(self):
+        """Adzuna's distance is km: a 50-mile choice was searching 31."""
+        s = FakeSession([])
+        h.adzuna(profile(target_roles=["electrician"], radius_miles=50,
+                         wants_travel=False, wants_contract=False),
+                 CREDS, session=s)
+        self.assertTrue(s.calls)
+        self.assertTrue(all(c["params"]["distance"] == 80 for c in s.calls))
