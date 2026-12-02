@@ -48,8 +48,19 @@ def _welcome_back():
     return welcome_back.send_due()
 
 
+def _mail_report():
+    from . import mail_report
+    return mail_report.report()
+
+
+def _mail_unblock():
+    from . import mail_report
+    return mail_report.unblock()
+
+
 JOBS = {"nudge": _nudge, "tips": _tips, "mailbox": _mailbox,
-        "welcome_back": _welcome_back}
+        "welcome_back": _welcome_back, "mail_report": _mail_report,
+        "mail_unblock": _mail_unblock}
 
 
 def token(job: str) -> str:
