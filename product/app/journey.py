@@ -48,10 +48,13 @@ SECTIONS = {"hero", "proof", "how", "looks", "expect", "story", "why", "try", "v
 # who comes back sees the one they saw before - otherwise neither version
 # can be credited with the sign-up.
 HEADLINES = {
-    "A": ("Stop clicking Apply. Start getting replies.",
-          "We find jobs near you, find the real person who is hiring, and "
-          "write them a short email from you. You just tell us what work you "
-          "want."),
+    # The founder's month, as the headline (2 December). It answers the one
+    # question a stranger arriving off an Instagram post has: does it work,
+    # and is it worth trying. Every figure is in app/proof.py.
+    "A": ("6 interviews and 3 job offers in one month.",
+          "That's what Harry got when he stopped clicking Apply and let this "
+          "email the people hiring instead. Tell it the work you want and it "
+          "does the same for you, every weekday, from your own email."),
     "B": ("Get your CV in front of the person hiring.",
           "Job sites hide your application in a pile. We find the real email "
           "address of the person hiring and write to them for you, from your "

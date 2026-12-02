@@ -49,6 +49,14 @@ INTERVIEWS = 12
 INTERVIEW_EMPLOYERS_IN_WRITING = 8
 OFFERS = 3
 
+# The best single month of the machine running for him, Harry's own count
+# (given 2 December 2026): 6 of the 12 interviews and all 3 written offers
+# came inside one month. The headline uses this because "in one month" is the
+# thing a stranger is actually deciding about: whether trying it is worth a
+# month of theirs.
+MONTH_INTERVIEWS = 6
+MONTH_OFFERS = 3
+
 # One application, start to finish, with the employer and the dates left out.
 TIMELINE = (
     ("Day 1", "One short email to a company's info@ address."),
@@ -66,6 +74,7 @@ def summary() -> dict:
     return {
         "sent": SENT, "replied": REPLIED,
         "interviews": INTERVIEWS, "offers": OFFERS,
+        "month_interviews": MONTH_INTERVIEWS, "month_offers": MONTH_OFFERS,
         "interview_employers": INTERVIEW_EMPLOYERS_IN_WRITING,
         "period": PERIOD, "counted_on": COUNTED_ON,
         "guessed": dict(GUESSED, bounce_pct=pct(GUESSED["bounced"],

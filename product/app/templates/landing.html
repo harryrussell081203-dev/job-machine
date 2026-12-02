@@ -97,17 +97,36 @@
   <a class="btn" href="/start" data-pulse="land:cta:hero">{% if spots_left %}Get it free for life{% else %}Start now{% endif %}</a>
   <a class="btn ghost" href="#how">How it works</a>
 </p>
-<p class="hero-note"><small>
-  Takes about a minute.
-  {% if spots_left %}No card. When the free places are gone it costs
-    {{ config.PRICE_LABEL }}, but never for you.
-  {%- else %}{{ config.PRICE_LABEL }}. No credits. Cancel any time.{% endif %}
-  Already signed up? <a href="/login">Sign in</a>.
-</small></p>
+{# The founder's month, in the first screen whichever headline is showing.
+   Three tiles, one sentence: in one month, this many interviews and offers. #}
+<div class="stats hero-proof">
+  <div class="stat"><b>1</b><span>month of it running</span></div>
+  <div class="stat"><b>{{ proof.month_interviews }}</b><span>interviews</span></div>
+  <div class="stat"><b>{{ proof.month_offers }}</b><span>job offers</span></div>
+</div>
+
+{# Why trying it costs nothing worth worrying about, one line each. Every
+   one is true in the code: the minute is /start's four questions, nothing
+   is ever sent to a guessed address, and auto-send is the user's switch. #}
+<ul class="ticks" data-section="safe">
+  <li>Set up in about a minute{% if spots_left %}, no card{% endif %}.</li>
+  {% if spots_left %}
+  <li><b>Free for life</b> while the free places last:
+    {{ spots_left }} left.</li>
+  {% else %}
+  <li>{{ config.PRICE_LABEL }}. Cancel any time from your account.</li>
+  {% endif %}
+  <li>Every email goes to a real person at the company. Never a guessed
+    address.</li>
+  <li>Check each one before it goes, or let it send on its own.</li>
+</ul>
+<p class="hero-note"><small>Already signed up? <a href="/login">Sign in</a>.
+  &middot; <a href="/guide">How to set it up</a></small></p>
 
 {# Proof in the first screen, as one person's real results. #}
 <p class="proof-intro" data-section="proof">Harry built this for his own job hunt.
-  He emailed the person hiring instead of clicking Apply:</p>
+  He emailed the person hiring instead of clicking Apply. Over five months,
+  all of it:</p>
 <div class="stats proof">
   <div class="stat"><b>{{ proof.sent }}</b><span>emails sent</span></div>
   <div class="stat"><b>{{ proof.replied }}</b><span>people wrote back</span></div>
@@ -307,7 +326,10 @@ counted. Replies that arrived as a new email are missed, so it is a floor.
 And a reply is not the same thing as an interview. The {{ proof.interviews }}
 interviews are his own count, rounds and phone invitations included; the
 written invitations in his inbox alone come from {{ proof.interview_employers }}
-employers. The offers are all in writing. In May addresses were guessed from
+employers. The offers are all in writing. The month at the top is the best
+single month of the machine running for him, his own count: {{ proof.month_interviews }}
+of those interviews and all {{ proof.month_offers }} offers came inside it.
+In May addresses were guessed from
 a pattern; from August only addresses employers publish were used.
 Nothing in it is built around a trade: a carer, a driver and a welder get the
 same machine.
