@@ -55,6 +55,8 @@ Tap here to answer them (this link signs you in; it works once, for a day):
 
 If it has expired: {site}/login
 
+Every step in order, with the settings that work best: {site}/guide
+
 This is the only reminder we'll send. If you've changed your mind, ignore it and nothing else will come."""
 
 
