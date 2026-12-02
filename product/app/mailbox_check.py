@@ -65,6 +65,8 @@ Sign in here (the link works once, for a day), then open Setup and Mail:
 
 If it has expired: {site}/login{other}
 
+The whole setup, step by step, with the settings that work best: {site}/guide
+
 Letters more than a couple of weeks old may be for jobs that have gone; you can clear them from your dashboard.
 
 This is the only email we'll send about it."""

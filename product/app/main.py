@@ -710,6 +710,15 @@ def answer_page(request: Request, slug: str):
                   og_description=answer.blurb)
 
 
+@app.get("/guide", response_class=HTMLResponse)
+def guide(request: Request):
+    """Every setup step in order, with the real names of the buttons and the
+    settings that work. Public, so a reminder email can link to it before
+    anybody has signed in."""
+    return render(request, "guide.html",
+                  managed_ready=config.managed_mail_available())
+
+
 @app.get("/playbook", response_class=HTMLResponse)
 def playbook(request: Request):
     """The method, free, for everyone. It is the best advertisement the paid
@@ -2232,7 +2241,7 @@ def healthz():
 # is explicit rather than "everything except": a new signed-in screen added
 # later is private by default that way round, and public by default the other,
 # and the wrong default here puts somebody's drafts in Google.
-PUBLIC_PAGES = ("/", "/find", "/playbook", "/answers", "/numbers", "/terms",
+PUBLIC_PAGES = ("/", "/find", "/guide", "/playbook", "/answers", "/numbers", "/terms",
                 "/privacy", "/login", "/start", "/app", "/advisers") + tuple(answerlib.paths())
 
 # The free tools, listed only while they are switched on, so the sitemap
