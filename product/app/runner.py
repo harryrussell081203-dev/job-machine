@@ -230,6 +230,7 @@ def run_for_user(user_id: int, *, ai=None, session=None,
 
     judged = scoring.score(
         candidates, profile, score_ai,
+        threshold=db.match_bar(settings.get("min_score")),
         on_batch=lambda done, total: step(
             f"Scoring {total} job{'' if total == 1 else 's'} against your "
             f"profile", done=done, total=total))

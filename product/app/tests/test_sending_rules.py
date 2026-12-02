@@ -129,6 +129,38 @@ class SendingSettings(AppTestCase):
     def test_a_window_of_zero_days_would_find_nothing_so_is_refused(self):
         self.assertEqual(self.post(search_days=0)["search_days"], 1)
 
+    # -- how good a match ------------------------------------------------
+    def test_the_match_bar_defaults_to_seventy(self):
+        self.assertEqual(self.main.db.get_send_settings(self.user["id"])
+                         ["min_score"], 70)
+
+    def test_every_offered_match_bar_survives_the_clamp(self):
+        for bar, _label in self.main.config.MATCH_BARS:
+            self.assertEqual(self.post(min_score=bar)["min_score"], bar)
+
+    def test_the_bar_cannot_go_low_enough_to_write_to_anything(self):
+        """A bar of 0 would write to every advert the harvest found."""
+        low = self.main.config.MIN_MATCH_BAR
+        self.assertEqual(self.post(min_score=0)["min_score"], low)
+        self.assertEqual(self.post(min_score=5)["min_score"], low)
+        # NULL in the database (a row from before the column) is the default.
+        self.assertEqual(self.main.db.match_bar(None),
+                         self.main.config.DEFAULT_MATCH_BAR)
+        self.assertEqual(self.post(min_score=1000)["min_score"],
+                         self.main.config.MAX_MATCH_BAR)
+
+    def test_the_bar_is_shown_where_it_is_chosen(self):
+        self.post(min_score=60)
+        page = self.client.get("/setup").text
+        self.assertIn('name="min_score"', page)
+        self.assertRegex(page, r'value="60"\s+selected')
+
+    def test_saving_something_else_keeps_the_bar(self):
+        self.post(min_score=60)
+        self.main.db.save_send_settings(self.user["id"], daily_cap=5)
+        self.assertEqual(self.main.db.get_send_settings(self.user["id"])
+                         ["min_score"], 60)
+
     # -- who to write to, and on what terms ------------------------------
     def test_who_to_write_to_is_saved_and_shown(self):
         self.assertEqual(self.post(audience="recruiters")["audience"],
@@ -179,6 +211,47 @@ class TheSearchWindowReachesTheSearch(AppTestCase):
 
     def test_a_month_asks_for_a_month(self):
         self.assertEqual(self.hours_used(30), 720)
+
+
+class TheMatchBarReachesTheScorer(AppTestCase):
+    """Lowering the bar must change which listings get a letter."""
+
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+        self.user = self.main.db.get_or_create_user("sam@example.com")
+        self.main.db.save_profile(self.user["id"], PROFILE)
+
+    def threshold_used(self, bar=None):
+        from app import runner
+        from jobseeker.pipeline.harvest import Listing
+        if bar is not None:
+            self.main.db.save_send_settings(self.user["id"], min_score=bar)
+        seen = {}
+
+        def fake_harvest(profile, creds, **kwargs):
+            return {"keep": [Listing(source="reed", external_id="1",
+                                     title="Field Service Engineer",
+                                     company="Acme Ltd", location="Leeds",
+                                     description="x", url="https://e.com/1")],
+                    "dropped": []}
+
+        def fake_score(listings, profile, ai, *, threshold, **kwargs):
+            seen["threshold"] = threshold
+            return {"passed": [], "rejected": []}
+
+        with patch.object(runner.harvest, "harvest", fake_harvest), \
+                patch.object(runner.scoring, "score", fake_score), \
+                patch.object(runner, "_measure", lambda u, c, *a: c), \
+                patch.object(runner, "_still_trading", lambda u, c, *a: c):
+            runner.run_for_user(self.user["id"], ai=lambda p: "")
+        return seen.get("threshold")
+
+    def test_the_default_is_seventy(self):
+        self.assertEqual(self.threshold_used(), 70)
+
+    def test_a_lower_bar_is_what_the_scorer_is_given(self):
+        self.assertEqual(self.threshold_used(60), 60)
 
 
 class ConnectingAMailboxTurnsSendingOn(AppTestCase):

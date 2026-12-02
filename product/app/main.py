@@ -2969,6 +2969,8 @@ async def save_sending(request: Request):
         hold_minutes=clamp("hold_minutes", 60, 0, 1440),
         daily_cap=clamp("daily_cap", 12, 1, ceiling),
         search_days=clamp("search_days", 2, 1, config.MAX_SEARCH_DAYS),
+        min_score=clamp("min_score", config.DEFAULT_MATCH_BAR,
+                        config.MIN_MATCH_BAR, config.MAX_MATCH_BAR),
         follow_up=1 if form.get("follow_up") else 0,
         digest=1 if form.get("digest") else 0,
         audience=(form.get("audience") if form.get("audience") in db.AUDIENCES

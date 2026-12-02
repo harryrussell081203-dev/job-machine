@@ -390,6 +390,17 @@
           {% endfor %}
         </select>
       </label>
+      <label>Which jobs to write to
+        <select name="min_score">
+          {% for bar, label in config.MATCH_BARS %}
+            <option value="{{ bar }}"
+              {% if settings.min_score == bar %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+          {% if settings.min_score not in config.MATCH_BARS|map('first')|list %}
+            <option value="{{ settings.min_score }}" selected>Scoring {{ settings.min_score }} or more</option>
+          {% endif %}
+        </select>
+      </label>
     </div>
     <p class="hint">{{ config.MAX_DAILY_CAP }} a day is as high as we would
       go. There are rarely more fresh jobs than that worth writing to anyway.</p>

@@ -1154,7 +1154,8 @@ def delete_cv(user_id: int) -> None:
 DEFAULT_SEND_SETTINGS = {"auto_send": 0, "hold_minutes": 60, "daily_cap": 12,
                          "search_days": 2, "paused_until": None,
                          "follow_up": 0, "digest": 0, "last_digest_at": None,
-                         "audience": "both", "work_types": ""}
+                         "audience": "both", "work_types": "",
+                         "min_score": config.DEFAULT_MATCH_BAR}
 
 AUDIENCES = ("both", "employers", "recruiters")
 WORK_TYPES = ("permanent", "contract", "temp")
@@ -1188,7 +1189,23 @@ def get_send_settings(user_id: int) -> dict:
             "last_digest_at": _col(row, "last_digest_at"),
             "audience": (_col(row, "audience") or "both")
             if (_col(row, "audience") or "both") in AUDIENCES else "both",
-            "work_types": clean_work_types(_col(row, "work_types") or "")}
+            "work_types": clean_work_types(_col(row, "work_types") or ""),
+            "min_score": match_bar(_col(row, "min_score"))}
+
+
+def match_bar(value) -> int:
+    """The score a listing must reach, kept inside the range that makes sense.
+
+    NULL or nonsense means the default, never 0: a bar of 0 would write to
+    every advert the harvest found, which is the one thing this must not do.
+    """
+    try:
+        bar = int(value)
+    except (TypeError, ValueError):
+        return config.DEFAULT_MATCH_BAR
+    if not bar:
+        return config.DEFAULT_MATCH_BAR
+    return max(config.MIN_MATCH_BAR, min(config.MAX_MATCH_BAR, bar))
 
 
 def _col(row, name):
@@ -1206,8 +1223,8 @@ def save_send_settings(user_id: int, **fields) -> None:
         c.execute(
             "INSERT INTO send_settings (user_id, auto_send, hold_minutes, "
             "daily_cap, search_days, paused_until, follow_up, digest, "
-            "last_digest_at, audience, work_types, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "last_digest_at, audience, work_types, min_score, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (user_id) DO UPDATE SET auto_send = excluded.auto_send, "
             "hold_minutes = excluded.hold_minutes, "
             "daily_cap = excluded.daily_cap, "
@@ -1218,6 +1235,7 @@ def save_send_settings(user_id: int, **fields) -> None:
             "last_digest_at = excluded.last_digest_at, "
             "audience = excluded.audience, "
             "work_types = excluded.work_types, "
+            "min_score = excluded.min_score, "
             "updated_at = excluded.updated_at",
             (user_id, int(bool(current["auto_send"])),
              int(current["hold_minutes"]), int(current["daily_cap"]),
@@ -1226,7 +1244,8 @@ def save_send_settings(user_id: int, **fields) -> None:
              current["last_digest_at"],
              current["audience"] if current["audience"] in AUDIENCES
              else "both",
-             clean_work_types(current["work_types"]), now()))
+             clean_work_types(current["work_types"]),
+             match_bar(current["min_score"]), now()))
 
 
 # ----------------------------------------------------------------------
