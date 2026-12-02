@@ -38,7 +38,12 @@ def _tips():
     return tips.send_due()
 
 
-JOBS = {"nudge": _nudge, "tips": _tips}
+def _mailbox():
+    from . import mailbox_check
+    return mailbox_check.send_due()
+
+
+JOBS = {"nudge": _nudge, "tips": _tips, "mailbox": _mailbox}
 
 
 def token(job: str) -> str:
