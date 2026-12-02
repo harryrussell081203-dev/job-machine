@@ -1003,3 +1003,17 @@ details.fold.more > summary { margin: 0; cursor: pointer; font-weight: 500;
   color: var(--ink); }
 details.fold.more[open] > summary { margin-bottom: 10px; }
 ul.expect li b { display: inline; }
+
+/* --- the first screen: the founder's month, then why trying is safe ----- */
+.stats.hero-proof { margin: 18px 0 4px; }
+.stats.hero-proof .stat { text-align: center; align-items: center; }
+.ticks { list-style: none; padding: 0; margin: 4px 0 10px; }
+.ticks li { position: relative; padding-left: 24px; margin: 6px 0;
+  font-size: 15px; line-height: 1.4; }
+.ticks li::before { content: "\2713"; position: absolute; left: 2px; top: 0;
+  color: var(--accent, #1a7f37); font-weight: 700; }
+.hero-quote { margin: 2px 0 12px; font-family: var(--display); font-size: 19px;
+  line-height: 1.35; font-style: italic; }
+.hero-quote span { display: block; margin-top: 2px; font: 13.5px/1.4
+  -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+  Helvetica, Arial, sans-serif; color: var(--muted); }
