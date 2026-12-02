@@ -323,3 +323,35 @@ class TestCompanyKey(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestClearanceInTheAdvertText(unittest.TestCase):
+    """Excluding "SC cleared" as a title caught almost nothing: the title
+    says "Field Service Engineer" and the requirement is three paragraphs
+    down."""
+
+    NO_CLEARANCE = ["sc clearance", "dv cleared", "security clearance"]
+
+    def advert(self, text):
+        return h.Listing(external_id="x", source="adzuna",
+                         title="Field Service Engineer", company="Acme",
+                         location="Aberdeen", url="", description=text)
+
+    def test_an_advert_asking_for_sc_is_skipped(self):
+        for text in ("Candidates must be able to obtain SC clearance.",
+                     "Active SC required for site access.",
+                     "DV cleared engineers only", "NPPV3 vetting applies"):
+            self.assertIn("clearance",
+                          h.not_worth_applying(self.advert(text),
+                                               self.NO_CLEARANCE) or "", text)
+
+    def test_lookalikes_are_not(self):
+        for text in ("SCADA and PLC experience", "a DVLA licence",
+                     "BPSS checks apply", "PVG membership needed"):
+            self.assertIsNone(h.not_worth_applying(self.advert(text),
+                                                   self.NO_CLEARANCE), text)
+
+    def test_only_for_people_who_said_no_to_clearance_jobs(self):
+        """Somebody who holds SC wants exactly these adverts."""
+        self.assertIsNone(h.not_worth_applying(
+            self.advert("Active SC required."), ["sales executive"]))

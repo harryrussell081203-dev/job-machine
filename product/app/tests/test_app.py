@@ -1545,7 +1545,7 @@ class TestTheLetterNeverClaimsAnAttachmentItLacks(AppTestCase):
         # The name and number still have to be there - that is the whole
         # point of a sign-off.
         self.assertIn("Sam Wilson", line)
-        self.assertIn("07700900123", line)
+        self.assertIn("07700 900123", line)     # typed 07700900123
 
     def test_the_runner_decides_it_from_the_database(self):
         """Not from a default. The default is the dangerous direction."""

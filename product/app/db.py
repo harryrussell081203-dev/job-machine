@@ -962,10 +962,54 @@ def record_mail_contacted(user_id: int, address: str, reason: str = "",
                   (user_id, key, now() if at is None else at, reason))
 
 
-def may_contact(user_id: int, company: str, address: str = "") -> bool:
-    return (not is_blocked(user_id, company)
-            and not already_contacted(user_id, company)
+def may_contact(user_id: int, company: str, address: str = "", *,
+                advertiser: str = "", title: str = "",
+                draft_id: int | None = None) -> bool:
+    if is_blocked(user_id, company):
+        return False
+    if advertiser == "agency" and (already_contacted(user_id, company)
+                                   or mail_contacted(user_id, address)):
+        return agency_may_hear_again(user_id, company, address, title,
+                                     except_draft=draft_id)
+    return (not already_contacted(user_id, company)
             and not mail_contacted(user_id, address))
+
+
+# A recruitment agency is not an employer with one job. Pin Point or Breagh
+# advertise a new role like yours every week or two, and the rule that kept
+# an employer to one letter, ever, was shutting every one of those out after
+# the first. So an agency may hear again - about a DIFFERENT role, and not
+# within a fortnight of the last letter, and never with one already waiting.
+# An employer is still written to once.
+AGENCY_AGAIN_DAYS = 14
+
+
+def _title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def agency_may_hear_again(user_id: int, company: str, address: str,
+                          title: str, *, at: int | None = None,
+                          except_draft: int | None = None) -> bool:
+    want, where = company_key(company), mail_key(address)
+    with connect() as c:
+        rows = c.execute(
+            "SELECT id, company, to_email, job_title, status, created_at, "
+            "sent_at FROM drafts WHERE user_id = ? AND status IN "
+            "('draft', 'sent')", (user_id,)).fetchall()
+    mine = [r for r in rows if r["id"] != except_draft and (
+        company_key(r["company"] or "") == want
+        or (where and mail_key(r["to_email"] or "") == where))]
+    if not mine:
+        # Written to, but not from a letter this account can see (history
+        # carried across, or a reply-by-hand): nothing to measure from.
+        return False
+    if any(r["status"] == "draft" for r in mine):
+        return False
+    last = max(int(r["sent_at"] or r["created_at"] or 0) for r in mine)
+    if (now() if at is None else at) - last < AGENCY_AGAIN_DAYS * 86400:
+        return False
+    return _title_key(title) not in {_title_key(r["job_title"]) for r in mine}
 
 
 # ----------------------------------------------------------------------

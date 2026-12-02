@@ -27,9 +27,11 @@ def profile(**over):
         never_claim=["that they hold a current 17th Edition certificate",
                      "that they have completed their HNC"],
         history=[Role(title="Maintenance Technician", org="Brightwater",
-                      detail="planned and reactive maintenance on packaging lines"),
+                      detail="four years of planned and reactive maintenance "
+                             "on packaging lines"),
                  Role(title="Mechanical Fitter", org="Kestrel",
-                      detail="stripped and rebuilt pumps and gearboxes")],
+                      detail="two years stripping and rebuilding pumps and "
+                             "gearboxes")],
     )
     base.update(over)
     return Profile(**base)
@@ -368,3 +370,39 @@ class TheDetailMustBeAboutTheEmployer(unittest.TestCase):
             "Your Electrician listing caught my eye - citywide domestic and "
             "commercial properties in Aberdeen.",
             "Electrician"))
+
+
+class TestWhatDecemberGotWrong(unittest.TestCase):
+    """Real letters from 1-2 December: "Five years in the Royal Navy" for
+    two years served, and closing questions about day rates."""
+
+    def test_an_invented_length_of_service_is_refused(self):
+        body = GOOD_BODY.replace("Four years", "Seven years")
+        out = c.problems("Maintenance engineer, packaging lines", body,
+                         listing(), profile())
+        self.assertTrue(any("seven years" in p.lower() for p in out), out)
+
+    def test_a_length_the_candidate_gave_is_fine(self):
+        out = c.problems("Maintenance engineer, packaging lines", GOOD_BODY,
+                         listing(), profile())
+        self.assertEqual(out, [])
+
+    def test_a_question_about_pay_is_refused(self):
+        for ask in ("Are day rates starting above 20 pounds an hour available?",
+                    "What is the expected salary for this position?",
+                    "Does the package include overtime pay?",
+                    "Is it above £35,000?"):
+            body = GOOD_BODY.replace(
+                "Would it help if I sent over my availability for a call this week?",
+                ask)
+            out = c.problems("Maintenance engineer, packaging lines", body,
+                             listing(), profile())
+            self.assertTrue(any("pay" in p for p in out), (ask, out))
+
+    def test_asking_for_a_call_is_fine(self):
+        self.assertFalse(c.PAY_ASK.search(c._the_question(GOOD_BODY)))
+
+    def test_the_prompt_says_both(self):
+        prompt = c.build_prompt(listing(), {}, profile())
+        self.assertIn("Never ask about pay", prompt)
+        self.assertIn("Never say how", prompt)

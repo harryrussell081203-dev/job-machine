@@ -274,7 +274,61 @@ def problems(subject: str, core: str, listing, profile) -> list[str]:
 
     if core.count("?") != 1:
         out.append("body must end with exactly one question as the call to action")
+    else:
+        asked = _the_question(core)
+        if PAY_ASK.search(asked):
+            out.append("the question asks about pay, rates or benefits. Ask for "
+                       "the next step instead: a short call, an interview, or "
+                       "whether the role is still open. Pay is for later, and "
+                       "opening with it reads as money first")
 
+    for claim in invented_durations(core, profile):
+        out.append(f"'{claim}' is not in the candidate's details. Never say how "
+                   "long they did something unless the CANDIDATE section says "
+                   "it in those words; leave the length out instead")
+
+    return out
+
+
+# A first letter that asks about the money reads as somebody who cares about
+# the money first. Every one of these was a real closing line in December:
+# "Are day rates starting above 20 pounds an hour available for this
+# contract?" The question's job is to get a reply, and a reply comes from
+# asking for something small and easy: a call, an interview, is it open.
+PAY_ASK = re.compile(
+    r"\b(pay|pays|paid|salary|salaries|rates?|day[- ]rate|wages?|pounds?|"
+    r"per hour|an hour|hourly|per annum|package|benefits|compensation|"
+    r"remuneration|money)\b|£|\bgbp\b", re.I)
+
+NUMBER_WORDS = ("one two three four five six seven eight nine ten eleven "
+                "twelve fifteen twenty").split()
+DURATION = re.compile(
+    r"\b(\d+|" + "|".join(NUMBER_WORDS) + r")\+?\s+(?:full\s+)?(years?|yrs?|months?)\b",
+    re.I)
+
+
+def _the_question(core: str) -> str:
+    """The sentence the question mark ends."""
+    head = core[:core.index("?") + 1]
+    return re.split(r"(?<=[.!\n])\s*", head)[-1] if head else ""
+
+
+def invented_durations(text: str, profile) -> list[str]:
+    """"Five years in the Royal Navy" from a candidate who served two.
+
+    A model asked for proof points "with numbers where possible" reaches for
+    the easiest number there is, and makes it up. A length of time is only
+    allowed when the candidate's own details state that same length; the
+    letter is checked against the block the model was given, word for word.
+    """
+    source = (profile.prompt_block() or "").lower()
+    out = []
+    for m in DURATION.finditer(text or ""):
+        number, unit = m.group(1).lower(), m.group(2).lower().rstrip("s")
+        unit = "year" if unit.startswith("yr") else unit
+        if not re.search(r"\b" + re.escape(number) + r"\+?\s+(?:full\s+)?"
+                         + unit, source):
+            out.append(m.group(0))
     return out
 
 
@@ -319,8 +373,13 @@ def build_prompt(listing, contact, profile, feedback=()) -> str:
         "- if the advert is thin and offers nothing of that kind, say "
         "less. A short first line beats quoting the rota back at them\n"
         "- then 2 or 3 numbered proof points on their own lines, each "
-        "relevant to THIS job, specific, with numbers where possible\n"
-        "- then exactly ONE question, and nothing after it\n"
+        "relevant to THIS job and specific: the kit, the standard, the "
+        "employer. Use only facts in the CANDIDATE section. Never say how "
+        "many years or months they did something unless it says so there\n"
+        "- then exactly ONE question, and nothing after it. It asks for the "
+        "next step: a short call, an interview, or whether the role is still "
+        "open. Never ask about pay, rates, salary or benefits in a first "
+        "letter\n"
         "- plain English a tradesperson would say out loud. No markdown, no "
         "em dashes, no exclamation marks\n"
         f"- never use: {', '.join(BANNED[:10])}, or similar filler\n"
