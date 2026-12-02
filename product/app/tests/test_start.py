@@ -58,9 +58,11 @@ class StartCase(AppTestCase):
         self.main._start_run = lambda uid: self.started.append(uid) or True
         self.addCleanup(setattr, self.main, "_start_run", real_start)
         real_send = self.main.auth.send_login_email
+        self.codes = []
         self.main.auth.send_login_email = (
-            lambda address, link, waiting="": self.mail.append(
-                (address, link, waiting)))
+            lambda address, link, waiting="", code="": (
+                self.mail.append((address, link, waiting)),
+                self.codes.append(code)))
         self.addCleanup(setattr, self.main.auth, "send_login_email", real_send)
         self.confirms = []
         real_confirm = self.main.auth.send_confirm_email
@@ -509,3 +511,69 @@ class TheWordsThemselves(unittest.TestCase):
     def test_no_problem_when_a_title_was_given(self):
         self.assertEqual(self.w.problem(["remote", "electrician"]), "")
         self.assertEqual(self.w.problem(["electrician"]), "")
+
+
+class SigningInWithACode(StartCase):
+    """The link opens the phone's browser; on an iPhone the app on the home
+    screen keeps its own cookies, so a tapped link signed people in where
+    they were not. Six digits typed where they asked works anywhere."""
+
+    def ask(self, email="back@example.com"):
+        self.client.post("/login", data={"email": email})
+        return self.codes[-1]
+
+    def test_the_email_carries_a_code(self):
+        code = self.ask()
+        self.assertRegex(code, r"^\d{6}$")
+
+    def test_the_code_signs_you_in(self):
+        code = self.ask()
+        r = self.client.post("/login/code", data={"code": code[:3] + " " + code[3:]},
+                             follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        self.assertTrue(self.client.get("/dashboard",
+                                        follow_redirects=False).status_code < 300)
+
+    def test_a_wrong_code_does_not(self):
+        code = self.ask()
+        wrong = "000000" if code != "000000" else "111111"
+        r = self.client.post("/login/code", data={"code": wrong})
+        self.assertIn("not right", r.text)
+        self.assertIn('name="code"', r.text)
+
+    def test_five_wrong_tries_and_that_code_is_finished(self):
+        code = self.ask()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.client.post("/login/code", data={"code": wrong})
+        r = self.client.post("/login/code", data={"code": code},
+                             follow_redirects=False)
+        self.assertNotEqual(r.status_code, 303)
+        self.assertIn("Too many", r.text)
+
+    def test_only_in_the_browser_that_asked(self):
+        from fastapi.testclient import TestClient
+        code = self.ask()
+        other = TestClient(self.main.app)
+        r = other.post("/login/code", data={"code": code}, follow_redirects=False)
+        self.assertNotEqual(r.status_code, 303)
+
+    def test_the_code_and_the_link_are_one_key(self):
+        code = self.ask()
+        self.client.get(self.mail[-1][1].replace("http://testserver", ""),
+                        follow_redirects=False)
+        self.client.cookies.delete("jm_session")
+        r = self.client.post("/login/code", data={"code": code},
+                             follow_redirects=False)
+        self.assertNotEqual(r.status_code, 303)
+
+    def test_an_existing_account_on_the_sign_up_gets_a_code_box(self):
+        self.ask("sam@example.com")
+        self.client.post("/login/code", data={"code": self.codes[-1]})
+        self.client.cookies.clear()
+        page = self.client.post("/start", data=dict(
+            ALL, flow="steps")).text
+        self.assertIn('name="code"', page)
+        r = self.client.post("/login/code", data={"code": self.codes[-1]},
+                             follow_redirects=False)
+        self.assertEqual(r.status_code, 303)

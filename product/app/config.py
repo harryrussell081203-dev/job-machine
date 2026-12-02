@@ -44,7 +44,11 @@ if not SECRET_KEY:
     SECRET_KEY = secrets.token_urlsafe(48)
 
 MAGIC_LINK_MAX_AGE = 900        # 15 minutes
-SESSION_MAX_AGE = 60 * 60 * 24 * 30
+# Six months. People sign in on a phone and come back weeks later from the
+# app on the home screen; every time a session runs out is an email to wait
+# for. "Sign out everywhere" (session epochs, db.py) is the way to end one
+# early, so a long session is not a session that cannot be ended.
+SESSION_MAX_AGE = 60 * 60 * 24 * 182
 
 # --- email that the app itself sends (magic links, receipts) ----------
 # Separate from anything a user sends about a job. This is the app talking

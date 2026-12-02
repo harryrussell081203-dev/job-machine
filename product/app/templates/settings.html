@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{# Every rule the search runs on, on one page, each with one plain line on
+   what it does. Sliders for anything that is a number. One Save. Built
+   2 December, in the sign-up's look (static/flow.css). #}
+{% set body_class = "flowpage app" %}
+{# The cookie question would sit on the Save bar. #}
+{% set no_consent_bar = true %}
+{% block title %}Settings &middot; Recruited{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/flow.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+<div class="flow plain settings">
+
+<h1>Settings</h1>
+<p class="sub">Everything your search runs on. Change anything, then press
+  <b>Save</b> at the bottom.</p>
+
+{% if saved %}<div class="note good" id="saved">Saved. The next search uses these.</div>{% endif %}
+{% if error %}<div class="note bad" id="saved">{{ error }}</div>{% endif %}
+
+<form method="post" action="/settings" id="settingsform" data-busy="Saving&hellip;">
+
+{# ------------------------------------------------------------------ #}
+<section class="setgroup">
+  <h2>Your search</h2>
+  {% if profile %}
+    {% set p = profile %}
+    <div class="setrow">
+      <label for="s-roles"><b>Jobs you want</b>
+        <span>The job titles it searches for. Commas between them.</span></label>
+      <input type="text" id="s-roles" name="target_roles" required
+             value="{{ (p.target_roles or []) | join(', ') }}"
+             placeholder="e.g. electrician, maintenance engineer">
+    </div>
+
+    <div class="setrow">
+      <label for="s-places"><b>Where</b>
+        <span>The towns or cities it searches around. Commas between them.</span></label>
+      <input type="text" id="s-places" name="locations" required
+             value="{{ (p.locations or []) | join(', ') }}" placeholder="e.g. Aberdeen">
+    </div>
+
+    <div class="setrow">
+      <label for="s-radius"><b>How far you&rsquo;ll travel</b>
+        <span>Jobs further than this from your towns are skipped.</span></label>
+      <div class="slide">
+        <output for="s-radius" class="val">{{ p.radius_miles or 25 }} miles</output>
+        <input type="range" id="s-radius" name="radius_miles" min="5" max="100" step="5"
+               value="{{ p.radius_miles or 25 }}" data-fmt="miles">
+        <div class="ends"><span>5 miles</span><span>100 miles</span></div>
+      </div>
+    </div>
+
+    {% set year_max = [150000, p.min_salary_annual or 0] | max %}
+    {% set hour_max = [60, p.min_rate_hourly or 0] | max %}
+    <div class="setrow">
+      <label for="s-year"><b>Lowest yearly pay</b>
+        <span>Salaried jobs that say they pay less are skipped. Jobs that
+          don&rsquo;t say are kept. Slide to the left end for no floor.</span></label>
+      <div class="slide">
+        <output for="s-year" class="val"></output>
+        <input type="range" id="s-year" name="min_salary_annual" min="0" max="{{ year_max }}"
+               step="1000" value="{{ p.min_salary_annual or 0 }}" data-fmt="year">
+        <div class="ends"><span>No floor</span><span>&pound;{{ '{:,}'.format(year_max) }}</span></div>
+      </div>
+    </div>
+
+    <div class="setrow">
+      <label for="s-hour"><b>Lowest hourly pay</b>
+        <span>The same, for jobs paid by the hour. At least one of the two
+          must be set.</span></label>
+      <div class="slide">
+        <output for="s-hour" class="val"></output>
+        <input type="range" id="s-hour" name="min_rate_hourly" min="0" max="{{ hour_max }}"
+               step="1" value="{{ p.min_rate_hourly or 0 }}" data-fmt="hour">
+        <div class="ends"><span>No floor</span><span>&pound;{{ hour_max }}</span></div>
+      </div>
+    </div>
+
+    <fieldset class="setrow">
+      <legend><b>What matters to you</b>
+        <span>Tap any. Ticked ones count for more when each job is scored.</span></legend>
+      {% set mine = p.priorities or [] %}
+      <div class="pills ticks">
+        {% for key, title, what in priority_words %}
+          {% set on = key in mine or (key == "contract" and p.wants_contract)
+                      or (key == "travel" and p.wants_travel) %}
+          <label class="tick" title="{{ what }}">
+            <input type="checkbox" name="priorities" value="{{ key }}"{% if on %} checked{% endif %}>
+            <span>{{ title }}</span></label>
+        {% endfor %}
+      </div>
+      <ul class="tickwhat">
+        {% for key, title, what in priority_words %}<li><b>{{ title }}:</b> {{ what }}</li>{% endfor %}
+      </ul>
+    </fieldset>
+  {% else %}
+    <p>Your search starts once you answer five quick questions: the job,
+      where, your last job and the least you&rsquo;d take.</p>
+    <p><a class="btn" href="/setup">Answer them now</a></p>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ #}
+<section class="setgroup">
+  <h2>Which jobs it writes to</h2>
+
+  <div class="setrow">
+    <label for="s-score"><b>How close a match</b>
+      <span>Every job is scored out of 100 against what you want. Only jobs
+        at or above this get a letter.</span></label>
+    <div class="slide">
+      <output for="s-score" class="val"></output>
+      <input type="range" id="s-score" name="min_score" min="{{ config.MIN_MATCH_BAR }}"
+             max="{{ config.MAX_MATCH_BAR }}" step="5" value="{{ settings.min_score }}"
+             data-fmt="score">
+      <div class="ends"><span>More jobs</span><span>Closer matches</span></div>
+    </div>
+  </div>
+
+  <div class="setrow">
+    <label for="s-days"><b>How far back to look</b>
+      <span>How new a job advert must be. Newer adverts have fewer
+        applicants; older ones fill a quiet week.</span></label>
+    <div class="slide">
+      <output for="s-days" class="val"></output>
+      <input type="range" id="s-days" name="search_days" min="1"
+             max="{{ config.MAX_SEARCH_DAYS }}" step="1" value="{{ settings.search_days }}"
+             data-fmt="days">
+      <div class="ends"><span>1 day</span><span>{{ config.MAX_SEARCH_DAYS }} days</span></div>
+    </div>
+  </div>
+
+  <fieldset class="setrow">
+    <legend><b>Who to write to</b>
+      <span>Whoever placed the advert. A recruiter can put you forward for
+        this job and the next.</span></legend>
+    <div class="pills ticks">
+      {% for value, title in [("both", "Employers and recruiters"),
+                              ("employers", "Employers only"),
+                              ("recruiters", "Recruiters only")] %}
+        <label class="tick"><input type="radio" name="audience" value="{{ value }}"
+          {% if settings.audience == value %} checked{% endif %}><span>{{ title }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset class="setrow">
+    <legend><b>What kind of work</b>
+      <span>Adverts that don&rsquo;t say are always included. None ticked
+        means any kind.</span></legend>
+    {% set picked = (settings.work_types or "permanent,contract,temp").split(",") %}
+    <div class="pills ticks">
+      {% for value, title in [("permanent", "Permanent"),
+                              ("contract", "Contract or fixed-term"),
+                              ("temp", "Temporary")] %}
+        <label class="tick"><input type="checkbox" name="work_types" value="{{ value }}"
+          {% if value in picked %} checked{% endif %}><span>{{ title }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+</section>
+
+{# ------------------------------------------------------------------ #}
+<section class="setgroup">
+  <h2>Sending</h2>
+  {% if not mail %}
+    <div class="note">Letters go from your own email once it is connected.
+      Until then they wait in Drafts for you to send.
+      <a href="/setup/mail">Connect your email</a></div>
+  {% endif %}
+
+  <label class="switchrow">
+    <input type="checkbox" name="auto_send" value="1"
+           {% if settings.auto_send %}checked{% endif %}{% if not mail %} disabled{% endif %}>
+    <span class="switch" aria-hidden="true"></span>
+    <span><b>Send automatically</b>
+      <span>Letters go out on their own, after the wait below. Off: each one
+        waits in Drafts for you to press send.</span></span>
+  </label>
+
+  {% set over = settings.daily_cap > config.MAX_DAILY_CAP %}
+  <div class="setrow">
+    <label for="s-cap"><b>Letters a day</b>
+      <span>The most it sends in one day. {{ config.MAX_DAILY_CAP }} is as
+        high as we&rsquo;d go from a personal address.</span></label>
+    <div class="slide">
+      <output for="s-cap" class="val"></output>
+      <input type="range" id="s-cap" name="daily_cap" min="1"
+             max="{{ config.ABSOLUTE_DAILY_CAP if over else config.MAX_DAILY_CAP }}"
+             step="1" value="{{ settings.daily_cap }}" data-fmt="cap">
+      <div class="ends"><span>1</span><span id="capmax">{{ config.ABSOLUTE_DAILY_CAP if over else config.MAX_DAILY_CAP }}</span></div>
+    </div>
+    <label class="tick small"><input type="checkbox" name="accept_volume_risk" value="1"
+           id="s-risk"{% if over %} checked{% endif %}><span>Let me go up to
+      {{ config.ABSOLUTE_DAILY_CAP }}</span></label>
+    <p class="warn" id="s-riskwhy"{% if not over %} hidden{% endif %}>Above
+      {{ config.MAX_DAILY_CAP }} a day, a personal address starts being
+      scored as a spammer, and then <b>everything</b> you send lands in spam,
+      replies to employers included. Gmail locks a free account at 500 a day.</p>
+  </div>
+
+  {% set hold_words = ["Send straight away", "30 minutes", "1 hour", "3 hours", "12 hours", "1 day"] %}
+  {% set ns = namespace(step=2) %}
+  {% for m in hold_steps %}{% if m == settings.hold_minutes %}{% set ns.step = loop.index0 %}{% endif %}{% endfor %}
+  <div class="setrow">
+    <label for="s-hold"><b>Wait before sending</b>
+      <span>Your undo: a letter can be stopped from Drafts until it goes.</span></label>
+    <div class="slide">
+      <output for="s-hold" class="val">{{ hold_words[ns.step] }}</output>
+      <input type="range" id="s-hold" name="hold_step" min="0" max="{{ hold_steps | length - 1 }}"
+             step="1" value="{{ ns.step }}" data-fmt="hold"
+             data-words="{{ hold_words | join('|') }}">
+      <div class="ends"><span>No wait</span><span>1 day</span></div>
+    </div>
+  </div>
+
+  <label class="switchrow">
+    <input type="checkbox" name="follow_up" value="1"
+           {% if settings.follow_up %}checked{% endif %}{% if not mail %} disabled{% endif %}>
+    <span class="switch" aria-hidden="true"></span>
+    <span><b>One follow-up</b>
+      <span>If nobody has replied after five days, one short &ldquo;still
+        interested&rdquo; in the same thread. Never a second.</span></span>
+  </label>
+
+  <label class="switchrow">
+    <input type="checkbox" name="digest" value="1"
+           {% if settings.digest %}checked{% endif %}{% if not mail %} disabled{% endif %}>
+    <span class="switch" aria-hidden="true"></span>
+    <span><b>End-of-day email</b>
+      <span>One email to you each evening: what went out and who wrote back.
+        Nothing on a quiet day.</span></span>
+  </label>
+</section>
+
+<div class="savebar">
+  <button class="btn" type="submit">Save</button>
+</div>
+</form>
+
+<section class="setgroup more">
+  <h2>Everything else</h2>
+  <a class="morelink" href="/profile"><b>Your history and qualifications</b>
+    <span>Past jobs, tickets and what never to claim. Letters only say what is here.</span></a>
+  <a class="morelink" href="/setup#never"><b>Never write to</b>
+    <span>Companies it must never contact, like your current employer.</span></a>
+  <a class="morelink" href="/setup/mail"><b>Your email connection</b>
+    <span>The address letters go from, and replies come back to.</span></a>
+  <a class="morelink" href="/setup"><b>Your CV</b>
+    <span>Attached to every letter. Upload a new one any time.</span></a>
+  <a class="morelink" href="/account"><b>Account</b>
+    <span>Sign out, download your data, or delete everything.</span></a>
+</section>
+
+</div>
+
+<script>
+// Each slider says its value in words as it moves. Nothing here decides
+// anything: the server clamps every number again.
+(function () {
+  var SCORE = function (v) {
+    return v >= 80 ? v + " or more: close matches only"
+         : v >= 70 ? v + " or more: good matches (recommended)"
+         : v >= 60 ? v + " or more: near misses too"
+         : v + " or more: widest, anything that fits";
+  };
+  var FMT = {
+    miles: function (v) { return v + " miles"; },
+    year: function (v) { return +v ? "£" + Number(v).toLocaleString("en-GB") + " a year or more" : "No yearly floor"; },
+    hour: function (v) { return +v ? "£" + v + " an hour or more" : "No hourly floor"; },
+    score: SCORE,
+    days: function (v) { return +v === 1 ? "Today and yesterday" : "Last " + v + " days"; },
+    cap: function (v) { return v + (+v === 1 ? " letter a day" : " letters a day"); }
+  };
+  document.querySelectorAll("input[type=range][data-fmt]").forEach(function (r) {
+    var out = document.querySelector('output[for="' + r.id + '"]');
+    function paint() {
+      var kind = r.getAttribute("data-fmt");
+      var text = kind === "hold" ? r.getAttribute("data-words").split("|")[+r.value]
+                                 : FMT[kind](r.value);
+      if (out) out.textContent = text;
+      var span = (+r.max - +r.min) || 1;
+      r.style.setProperty("--f", ((+r.value - +r.min) / span * 100) + "%");
+    }
+    r.addEventListener("input", paint);
+    paint();
+  });
+  var risk = document.getElementById("s-risk"), cap = document.getElementById("s-cap");
+  if (risk && cap) risk.addEventListener("change", function () {
+    var hi = risk.checked ? {{ config.ABSOLUTE_DAILY_CAP }} : {{ config.MAX_DAILY_CAP }};
+    cap.max = hi;
+    if (+cap.value > hi) cap.value = hi;
+    document.getElementById("capmax").textContent = hi;
+    document.getElementById("s-riskwhy").hidden = !risk.checked;
+    cap.dispatchEvent(new Event("input"));
+  });
+})();
+</script>
+{% endblock %}

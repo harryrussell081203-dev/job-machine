@@ -68,7 +68,7 @@ body.flowpage {
 
 /* A sign-up is one job: the header keeps the name and loses the menu. */
 .flowpage .bar { border-bottom: 0; }
-.flowpage .bar nav { display: none; }
+.flowpage:not(.app) .bar nav { display: none; }
 .flowpage .brand { font-weight: 800; letter-spacing: -0.04em; }
 
 .flowpage main { max-width: 480px; padding: 6px max(5vw, 18px) 48px; }
@@ -250,6 +250,116 @@ body.flowpage {
 
 .flow .note { border-radius: 18px; }
 
+/* --- sign in: the code box and the "can't see it" card ---------------- */
+.flow label.field input.codebox {
+  font-size: 34px; font-weight: 800; letter-spacing: .18em; text-align: center;
+  padding: 14px 12px; font-variant-numeric: tabular-nums;
+}
+.tipcard { margin: 26px 0 0; padding: 18px 20px; border-radius: 26px;
+           background: var(--field); border: 1.5px solid var(--edge); }
+.tipcard p { max-width: none; }
+.tipcard a { color: var(--k); font-weight: 700; }
+.flow.plain .panel { box-shadow: none; border: 1.5px solid var(--edge);
+                     border-radius: 26px; }
+
 @media (prefers-reduced-motion: reduce) {
   .mile > span, .flow .btn { transition: none; }
+}
+
+/* --- settings: every rule on one page ---------------------------------- */
+.flowpage.app main { max-width: 620px; }
+.settings h1 { margin-top: 18px; }
+.setgroup { background: var(--field); border: 1.5px solid var(--edge);
+            border-radius: 28px; padding: 20px 20px 8px; margin: 0 0 18px; }
+.setgroup h2 { font-family: inherit; font-weight: 900; font-size: 24px;
+               letter-spacing: -0.03em; margin: 0 0 6px;
+               font-variation-settings: normal; }
+.setrow { border: 0; margin: 0; padding: 16px 0 18px; min-width: 0;
+          border-top: 1.5px solid var(--edge); }
+.setgroup h2 + .setrow, .setgroup h2 + .note + .setrow { border-top: 0; }
+.setrow > label, .setrow > legend { display: block; margin: 0 0 10px; padding: 0;
+                                    color: var(--k); font-size: 16px; }
+.setrow > label span, .setrow > legend span, .switchrow > span > span {
+  display: block; font-size: 14px; font-weight: 400; color: var(--k2);
+  line-height: 1.4; margin-top: 3px; }
+.setrow input[type=text] {
+  font-family: inherit; font-size: 16px; padding: 14px 16px; border-radius: 16px;
+  border: 1.5px solid var(--edge); background: var(--c); color: var(--k); }
+.setrow input[type=text]:focus { border-color: var(--k);
+                                 box-shadow: 0 0 0 4px rgba(107, 76, 240, .25); }
+
+.slide .val { display: block; font-weight: 900; font-size: 22px;
+              letter-spacing: -0.03em; margin-bottom: 2px;
+              font-variant-numeric: tabular-nums; }
+.slide input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 40px;
+  background: transparent; cursor: pointer; margin: 0; padding: 0; border: 0;
+}
+.slide input[type=range]::-webkit-slider-runnable-track {
+  height: 8px; border-radius: 8px;
+  background: linear-gradient(90deg, var(--p) var(--f, 50%), var(--track) var(--f, 50%));
+}
+.slide input[type=range]::-moz-range-track { height: 8px; border-radius: 8px;
+                                             background: var(--track); }
+.slide input[type=range]::-moz-range-progress { height: 8px; border-radius: 8px;
+                                                background: var(--p); }
+.slide input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 28px; height: 28px;
+  margin-top: -10px; border-radius: 50%; background: #fff; border: 4px solid var(--k);
+}
+.slide input[type=range]::-moz-range-thumb { width: 20px; height: 20px;
+  border-radius: 50%; background: #fff; border: 4px solid var(--k); }
+.slide input[type=range]:focus-visible { outline: 3px solid var(--p);
+                                         outline-offset: 2px; border-radius: 10px; }
+.slide .ends { color: var(--k2); font-weight: 500; }
+
+/* Checkboxes and radio buttons drawn as pills; plain inputs underneath. */
+.ticks { gap: 8px; }
+.flow label.tick { position: relative; display: inline-block; margin: 0;
+                   cursor: pointer; font-size: 14.5px; font-weight: 600; }
+.tick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tick span { display: inline-block; padding: 10px 14px; border-radius: 22px;
+             border: 1.5px solid var(--edge); background: var(--c); color: var(--k);
+             white-space: nowrap; }
+.tick input:checked + span { background: var(--p); border-color: var(--p); color: #fff; }
+.tick input:focus-visible + span { outline: 3px solid var(--p); outline-offset: 2px; }
+.tick.small { margin-top: 10px; font-size: 13.5px; }
+.tick.small span { padding: 7px 12px; }
+.tickwhat { margin: 12px 0 0; padding: 0; list-style: none; font-size: 13.5px;
+            color: var(--k2); line-height: 1.45; }
+.tickwhat b { color: var(--k); font-weight: 600; }
+.warn { font-size: 13.5px; color: var(--r); margin: 10px 0 0; max-width: none; }
+
+/* On/off switches. */
+.flow label.switchrow { display: flex; gap: 14px; align-items: flex-start;
+                        margin: 0; padding: 16px 0; cursor: pointer;
+                        border-top: 1.5px solid var(--edge); font-size: 16px;
+                        color: var(--k); font-weight: 400; position: relative; }
+.switchrow input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch { flex: none; width: 52px; height: 32px; border-radius: 32px;
+          background: var(--track); position: relative; margin-top: 2px;
+          transition: background .15s ease; }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px;
+                 width: 24px; height: 24px; border-radius: 50%; background: #fff;
+                 box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s ease; }
+.switchrow input:checked + .switch { background: var(--l); }
+.switchrow input:checked + .switch::after { left: 24px; }
+.switchrow input:focus-visible + .switch { outline: 3px solid var(--p); outline-offset: 2px; }
+.switchrow input:disabled + .switch { opacity: .45; }
+
+/* Save stays in reach while scrolling a long page. */
+.savebar { position: sticky; bottom: 0; z-index: 5;
+           padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+           background: linear-gradient(to top, var(--c) 70%, transparent); }
+.savebar .btn { margin-top: 0; }
+
+.morelink { display: block; padding: 14px 0; border-top: 1.5px solid var(--edge);
+            text-decoration: none; color: var(--k); }
+.setgroup h2 + .morelink { border-top: 0; }
+.morelink span { display: block; font-size: 14px; color: var(--k2); margin-top: 2px; }
+.morelink:hover b { text-decoration: underline; }
+.setgroup.more { padding-bottom: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after { transition: none; }
 }
