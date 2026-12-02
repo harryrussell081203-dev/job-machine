@@ -42,6 +42,7 @@ _VID = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
 CLIENT_KINDS = {"left", "consented"}
 SECTIONS = {"hero", "proof", "how", "looks", "expect", "story", "why", "try", "versus",
             "promises", "price", "faq", "final", "start", "start-check",
+            "start-1", "start-2", "start-3", "start-4", "start-5",
             "dashboard", "other"}
 
 # The headline test. Two versions, decided by the visitor code so somebody

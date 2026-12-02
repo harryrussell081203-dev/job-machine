@@ -30,8 +30,11 @@
   // For visitors who accepted the cookie only: which section was on screen
   // when they left, and after how long. Nothing is sent for anybody else.
   var started = Date.now(), current = (page === "landing") ? "hero"
+      : page === "start-steps" ? "start-" + (window.rcStep || 1)
       : page.indexOf("start") === 0 ? (page === "start-check" ? "start-check" : "start")
       : "other";
+  // The sign-up's steps say which one is on screen (static/flow.js).
+  window.rcSection = function (s) { current = s; };
   function consented() { return document.body.getAttribute("data-consent") === "yes"; }
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
@@ -64,21 +67,25 @@
     if (finder) finder.addEventListener("focusin", function () { pulse("land:try"); });
   }
 
-  if (page === "start-describe" || page === "start-check") {
+  if (page === "start-describe" || page === "start-check" || page === "start-steps") {
     var submitted = false;
     document.querySelectorAll("form").forEach(function (f) {
-      f.addEventListener("submit", function () {
+      f.addEventListener("submit", function (ev) {
+        if (ev.defaultPrevented) return;   // stopped: a box still to fill
         submitted = true;
         if ((f.getAttribute("action") || "").indexOf("/start/read") === 0) pulse("start:next");
       });
     });
     var about = document.getElementById("about");
     if (about) about.addEventListener("input", function () { pulse("start:typing"); });
+    var steps = document.getElementById("flow");
+    if (steps) steps.addEventListener("input", function () { pulse("start:typing"); });
     // Leaving without sending it: on a phone this is the tab being switched
     // or closed, which is exactly when pagehide fires.
     window.addEventListener("pagehide", function () {
       if (submitted) return;
       if (page === "start-check") return pulse("start:left:check");
+      if (page === "start-steps") return pulse("start:left:step-" + (window.rcStep || 1));
       pulse(about && about.value.trim() ? "start:left:describe-typed"
                                         : "start:left:describe-empty");
     });

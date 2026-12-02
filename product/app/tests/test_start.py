@@ -102,17 +102,82 @@ class StartCase(AppTestCase):
 
 
 class TheFirstScreen(StartCase):
-    def test_one_box_to_start(self):
+    def test_five_steps_one_form(self):
+        """One question a screen, but one form underneath: with the script
+        blocked every question is still on the page and still sends."""
         page = self.client.get("/start").text
-        self.assertIn('action="/start/read"', page)
-        self.assertIn('name="about"', page)
-        self.assertIn("Step 1 of 2", page)
-        self.assertNotIn('name="phone"', page)
+        self.assertIn('class="flow"', page)
+        self.assertIn('action="/start#starterror"', page)
+        self.assertIn('name="flow" value="steps"', page)
+        for n in range(1, 6):
+            self.assertIn(f'data-step="{n}"', page)
+        for field in list(ALL) + ["radius"]:
+            self.assertIn(f'name="{field}"', page, field)
+        self.assertIn("/static/flow.js", page)
+        self.assertIn("/static/flow.css", page)
 
-    def test_or_the_questions(self):
+    def test_the_cookie_question_is_not_on_top_of_the_button(self):
+        self.assertNotIn('id="consentbar"', self.client.get("/start").text)
+        self.assertIn('id="consentbar"', self.client.get("/").text)
+
+    def test_the_old_link_to_the_questions_still_works(self):
         page = self.client.get("/start?boxes=1").text
         for field in ALL:
             self.assertIn(f'name="{field}"', page, field)
+
+    def test_or_one_sentence(self):
+        page = self.client.get("/start?describe=1").text
+        self.assertIn('action="/start/read"', page)
+        self.assertIn('name="about"', page)
+        self.assertNotIn('name="phone"', page)
+        self.assertNotIn("/static/flow.css", page)
+
+
+class TheSteps(StartCase):
+    ANSWERS = {"target_roles": "warehouse operative", "location": "Leeds",
+               "last_title": "Forklift driver", "last_org": "Tesco",
+               "min_pay": "12", "name": "Sam Example",
+               "phone": "07700 900123", "flow": "steps"}
+
+    def test_the_miles_tapped_are_the_miles_searched(self):
+        self.client.post("/start", data=dict(self.ANSWERS, radius="50",
+                                             email="sam@example.com"))
+        self.assertEqual(self.profile()["radius_miles"], 50)
+
+    def test_no_miles_is_twenty_five(self):
+        self.client.post("/start", data=dict(self.ANSWERS,
+                                             email="sam@example.com"))
+        self.assertEqual(self.profile()["radius_miles"], 25)
+
+    def test_silly_miles_are_held_to_a_range(self):
+        self.client.post("/start", data=dict(self.ANSWERS, radius="9000",
+                                             email="sam@example.com"))
+        self.assertEqual(self.profile()["radius_miles"], 100)
+
+    def test_a_refused_answer_reopens_its_own_step(self):
+        page = self.client.post("/start", data=dict(
+            self.ANSWERS, email="not-an-address")).text
+        self.assertIn('data-open="5"', page)
+        self.assertIn('class="flow"', page)
+        self.assertEqual(page.count('id="starterror"'), 1)
+        page = self.client.post("/start", data=dict(
+            self.ANSWERS, min_pay="lots", email="sam@example.com")).text
+        self.assertIn('data-open="4"', page)
+        # What was typed is still there to fix, not wiped.
+        self.assertIn('value="Forklift driver"', page)
+
+    def test_a_way_of_working_reopens_the_job_step(self):
+        page = self.client.post("/start", data=dict(
+            self.ANSWERS, target_roles="remote", email="sam@example.com")).text
+        self.assertIn('data-open="1"', page)
+
+    def test_the_sentence_route_still_goes_back_to_the_questions(self):
+        answers = dict(self.ANSWERS)
+        answers.pop("flow")
+        page = self.client.post("/start", data=dict(
+            answers, email="not-an-address")).text
+        self.assertNotIn('class="flow"', page)
+        self.assertIn('id="starterror"', page)
 
     def test_the_landing_page_sends_people_here(self):
         self.assertIn('href="/start"', self.client.get("/").text)

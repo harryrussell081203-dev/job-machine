@@ -29,6 +29,22 @@ WORK = ("target_roles", "location", "last_title", "last_org", "min_pay")
 CONTACT = ("name", "phone")
 FIELDS = WORK + CONTACT
 
+# How far around their town somebody will travel. The sign-up offers three
+# taps; anything else typed into a form is held to a sane range rather than
+# refused, because a wrong radius is a worse search, not a broken one.
+RADIUS = 25
+RADII = (10, 25, 50)
+
+
+def radius(raw) -> int:
+    """Miles from one form value: RADIUS when missing or unreadable."""
+    try:
+        miles = int(str(raw or "").strip())
+    except ValueError:
+        return RADIUS
+    return max(5, min(100, miles)) if miles > 0 else RADIUS
+
+
 QUESTION = {
     "target_roles": "What job are you after?",
     "location": "Where do you live?",
@@ -97,7 +113,7 @@ def _clean(value) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
-def playback(answers: dict, *, radius: int = 25) -> list[dict]:
+def playback(answers: dict) -> list[dict]:
     """Each answer given, as a line the person can recognise.
 
     [{"key": "location", "label": "Where", "text": "Leeds, and 25 miles
@@ -105,6 +121,7 @@ def playback(answers: dict, *, radius: int = 25) -> list[dict]:
     unreadable) ones are left out; missing() says what those are.
     """
     a = {k: _clean(answers.get(k)) for k in FIELDS}
+    miles = radius(answers.get("radius"))
     out = []
 
     def add(key, label, text):
@@ -114,7 +131,7 @@ def playback(answers: dict, *, radius: int = 25) -> list[dict]:
     roles = [r.strip() for r in a["target_roles"].split(",") if r.strip()]
     add("target_roles", "Looking for", ", ".join(roles))
     add("location", "Where",
-        f"{a['location']}, and {radius} miles around" if a["location"] else "")
+        f"{a['location']}, and {miles} miles around" if a["location"] else "")
     if a["last_title"] and a["last_org"]:
         add("last_job", "Your last job", f"{a['last_title']} at {a['last_org']}")
     add("min_pay", "Pay", pay_words(a["min_pay"]))

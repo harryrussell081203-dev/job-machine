@@ -116,7 +116,8 @@ class FromAnAd(AppTestCase):
     def test_a_tagged_visit_and_sign_up_are_counted(self):
         self.client.post("/seen", json={"p": "/", "c": "meta"}, headers=PHONE)
         page = self.client.get("/start?c=meta").text
-        self.assertIn('action="/start/read?c=meta"', page)
+        self.assertIn('action="/start?c=meta#starterror"', page)
+        self.assertIn('href="/start?describe=1&amp;c=meta"', page)
         self.client.post("/start?c=meta", headers=PHONE, data={
             "target_roles": "warehouse operative", "location": "Leeds",
             "last_title": "Picker", "last_org": "Tesco", "min_pay": "12",
@@ -158,8 +159,28 @@ class OnThePages(AppTestCase):
 
     def test_start_counts_and_asks(self):
         page = self.client.get("/start").text
+        self.assertIn('"start-steps"', page)
+        self.assertIn('id="whycard"', page)
+        page = self.client.get("/start?describe=1").text
         self.assertIn('"start-describe"', page)
         self.assertIn('id="whycard"', page)
+
+    def test_every_step_event_is_one_the_tally_takes(self):
+        """flow.js and pulse.js name these; a name the server does not know
+        is dropped without a word, and the funnel would read zero."""
+        import re
+        from pathlib import Path
+        from app import pulse
+        static = Path(__file__).resolve().parent.parent / "static"
+        for n in range(2, 6):
+            self.assertIn(f"start:step:{n}", pulse.EVENTS)
+        for n in range(1, 6):
+            self.assertIn(f"start:left:step-{n}", pulse.EVENTS)
+        self.assertIn("start:describe", pulse.EVENTS)
+        js = (static / "flow.js").read_text() + (static / "pulse.js").read_text()
+        for name in re.findall(r'"(start:[a-z:-]+)"', js):
+            if not name.endswith((":", "-")):
+                self.assertIn(name, pulse.EVENTS, name)
 
 
 class TheReport(AppTestCase):
