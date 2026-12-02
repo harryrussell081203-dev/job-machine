@@ -1,0 +1,22 @@
+{# Real job titles to tap when what was typed was a way of working ("remote")
+   rather than a job. See app/work_words.py. Each fills the job box; without
+   JavaScript they are plain text naming titles to type. #}
+{% if suggest %}
+<p class="actions title-chips" style="margin:6px 0 12px">
+  {% for t in suggest %}
+    <button type="button" class="btn ghost" data-title="{{ t }}">{{ t }}</button>
+  {% endfor %}
+</p>
+<script>
+(function () {
+  var box = document.querySelector('input[name="target_roles"]');
+  if (!box) return;
+  document.querySelectorAll(".title-chips [data-title]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      box.value = b.getAttribute("data-title");
+      box.focus();
+    });
+  });
+})();
+</script>
+{% endif %}

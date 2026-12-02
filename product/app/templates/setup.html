@@ -126,6 +126,7 @@
         <small class="hint">The job title an employer would put on the advert.
           Two or three is fine, separated by commas. "Anything" finds
           nothing.</small></label>
+      {% include "_title_chips.html" %}
       <label>Where do you live?
         <input type="text" name="location" required data-echo="place" autocomplete="address-level2"
                placeholder="e.g. Aberdeen" value="{{ q.location or '' }}">

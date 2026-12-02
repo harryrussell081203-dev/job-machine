@@ -183,6 +183,15 @@ class TestABadAnswerSaysWhatToFix(QuickStartCase):
         self.assertIn("maintenance technician", r.text)
         self.assertIsNone(self.main.db.load_profile(self.me()["id"]))
 
+    def test_remote_as_the_job_is_asked_again_with_titles_to_tap(self):
+        self.sign_in()
+        r = self.post(target_roles="remote")
+        self.assertEqual(r.status_code, 200)
+        page = __import__("html").unescape(r.text)
+        self.assertIn("how you'd like to work", page)
+        self.assertIn('data-title="customer service advisor"', page)
+        self.assertIsNone(self.main.db.load_profile(self.me()["id"]))
+
     def test_every_box_says_what_to_put_in_it(self):
         self.sign_in()
         page = self.client.get("/setup").text

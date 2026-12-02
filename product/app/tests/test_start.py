@@ -384,3 +384,63 @@ class TheWords(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AWayOfWorkingIsNotAJob(StartCase):
+    """11 November: "remote" typed as the job, a search for adverts titled
+    "remote", nothing found, nothing ever sent and no word why."""
+
+    def test_remote_alone_is_asked_again_with_titles_to_tap(self):
+        page = self.submit(target_roles="remote")
+        self.assertIn("“Remote” is how you'd like to work", page)
+        self.assertIn('data-title="forklift driver"', page)   # their last job
+        self.assertIn('data-title="customer service advisor"', page)
+        self.assertIsNone(self.profile())
+
+    def test_the_job_box_is_asked_again_not_folded_away(self):
+        page = self.submit(target_roles="work from home")
+        self.assertIn('name="target_roles" required', page)
+        self.assertNotIn('value="work from home"', page)
+
+    def test_a_title_beside_it_is_searched_without_it(self):
+        self.join(target_roles="electrician, part-time")
+        self.assertEqual(self.profile()["target_roles"], ["electrician"])
+
+    def test_a_contract_asked_for_is_kept(self):
+        self.join(target_roles="electrician, contract")
+        self.assertTrue(self.profile()["wants_contract"])
+
+    def test_a_sentence_read_as_remote_asks_for_the_job(self):
+        page = self.read(dict(target_roles="remote", location="Leeds",
+                              last_title="Forklift driver", last_org="Tesco",
+                              min_pay="12.50"), text="I want remote work")
+        self.assertIn("“Remote” is how you'd like to work", page)
+        self.assertIn('name="target_roles" required', page)
+
+    def test_anything_still_gets_the_too_general_answer(self):
+        page = self.submit(target_roles="anything")
+        self.assertNotIn("how you'd like to work", page)
+        self.assertIsNone(self.profile())
+
+
+class TheWordsThemselves(unittest.TestCase):
+    def setUp(self):
+        from app import work_words
+        self.w = work_words
+
+    def test_split(self):
+        self.assertEqual(self.w.split(["Remote", "Electrician", "WFH", "hybrid"]),
+                         (["Electrician"], ["remote", "hybrid"]))
+
+    def test_a_real_title_with_remote_in_it_is_a_title(self):
+        self.assertEqual(self.w.split(["remote support engineer"]),
+                         (["remote support engineer"], []))
+
+    def test_suggestions_start_with_their_last_job_and_stop_at_four(self):
+        got = self.w.suggestions(["remote"], "Forklift Driver")
+        self.assertEqual(got[0], "forklift driver")
+        self.assertEqual(len(got), 4)
+
+    def test_no_problem_when_a_title_was_given(self):
+        self.assertEqual(self.w.problem(["remote", "electrician"]), "")
+        self.assertEqual(self.w.problem(["electrician"]), "")
