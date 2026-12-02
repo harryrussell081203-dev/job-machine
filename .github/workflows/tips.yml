@@ -4,11 +4,12 @@ name: tips
 # emails to each person who asked for them and confirmed, a week after their
 # last one. Nobody else is ever emailed from here.
 #
-# Needs BREVO_API_KEY and APP_SMTP_ADDRESS as repository secrets, the same
-# values Render already has for sign-in links. Without them the run fails
-# loudly rather than pretending to send.
+# This job only ASKS the website to send them: the mail service refuses a
+# GitHub runner's address, as the first live nudge found on 2 December
+# (product/app/site_jobs.py). Needs BASE_URL and SECRET_KEY as repository
+# secrets. If the site will not run it, the job fails loudly.
 #
-# Off: repository variable TIPS_ENABLED=0.
+# Off: TIPS_ENABLED=0 on the website (Render), where the sending happens.
 
 on:
   schedule:
@@ -39,20 +40,13 @@ jobs:
           cache-dependency-path: product/requirements.txt
       - name: Install
         run: pip install -r requirements.txt
-      - name: Send the tips that are due
+      - name: Ask the website to send the tips that are due
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
-          CREDENTIAL_KEY: ${{ secrets.CREDENTIAL_KEY }}
           BASE_URL: ${{ secrets.BASE_URL }}
-          STRIPE_PAYMENT_LINK: ${{ secrets.STRIPE_PAYMENT_LINK }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
-          APP_SMTP_ADDRESS: ${{ secrets.APP_SMTP_ADDRESS }}
-          TIPS_ENABLED: ${{ vars.TIPS_ENABLED }}
         run: |
-          if [ -z "${DATABASE_URL}" ] || [ -z "${BREVO_API_KEY}" ]; then
-            echo "::error::DATABASE_URL and BREVO_API_KEY must be repository secrets."
+          if [ -z "${SECRET_KEY}" ] || [ -z "${BASE_URL}" ]; then
+            echo "::error::SECRET_KEY and BASE_URL must be repository secrets."
             exit 1
           fi
-          python -m app.tips
+          python -m app.site_jobs tips

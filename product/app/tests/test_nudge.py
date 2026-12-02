@@ -92,11 +92,92 @@ class AtMostOnce(Case):
         self.assertEqual((result["sent"], result["skipped"]), (0, 1))
         self.assertEqual(self.outbox, [])
 
-    def test_a_failed_send_is_not_retried(self):
+    def test_a_refused_send_is_tried_again_next_run(self):
+        """2 December: Brevo refused GitHub's address and nothing left."""
         self.account()
 
-        def broken(*a, **k):
-            raise RuntimeError("mail service down")
-        self.assertEqual(self.nudge.send_due(send=broken)["failed"], 1)
+        def refused(*a, **k):
+            raise RuntimeError("Brevo refused the message (401)")
+        self.assertEqual(self.nudge.send_due(send=refused)["failed"], 1)
+        self.assertEqual(self.run_now()["sent"], 1)
         self.run_now()
+        self.assertEqual(len(self.outbox), 1)
+
+    def test_a_send_cut_off_halfway_is_never_repeated(self):
+        user = self.account()
+        self.main.db.set_meta(self.nudge.KEY.format(user["id"]), "sending:1")
+        self.assertEqual(self.run_now()["sent"], 0)
+
+    def test_a_refusal_after_the_week_is_up_is_left_alone(self):
+        self.account(age_days=6.5)
+
+        def refused(*a, **k):
+            raise RuntimeError("refused")
+        self.nudge.send_due(send=refused)
+        self.run_now(now=self.main.db.now() + DAY)
         self.assertEqual(self.outbox, [])
+
+
+class SentFromTheWebsite(Case):
+    """The mail service refuses GitHub's addresses, so GitHub only asks."""
+
+    def setUp(self):
+        super().setUp()
+        from app import site_jobs
+        self.jobs = site_jobs
+
+    def test_the_site_runs_the_job_for_the_right_token(self):
+        self.account()
+        with patch.object(self.main.auth, "send_app_email", self.send):
+            r = self.client.post("/internal/run/nudge", headers={
+                "Authorization": f"Bearer {self.jobs.token('nudge')}"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["sent"], 1)
+        self.assertEqual(len(self.outbox), 1)
+
+    def test_a_wrong_token_runs_nothing(self):
+        self.account()
+        with patch.object(self.main.auth, "send_app_email", self.send):
+            r = self.client.post("/internal/run/nudge", headers={
+                "Authorization": f"Bearer {self.jobs.token('tips')}"})
+            none = self.client.post("/internal/run/nudge")
+        self.assertEqual((r.status_code, none.status_code), (403, 403))
+        self.assertEqual(self.outbox, [])
+
+    def test_only_jobs_on_the_list(self):
+        r = self.client.post("/internal/run/anything", headers={
+            "Authorization": f"Bearer {self.jobs.token('anything')}"})
+        self.assertEqual(r.status_code, 404)
+
+    def test_the_github_end_sends_nothing_itself(self):
+        calls = []
+
+        class Reply:
+            status_code = 200
+
+            def json(self):
+                return {"sent": 0}
+
+        def post(url, headers, timeout):
+            calls.append((url, headers))
+            return Reply()
+        self.assertEqual(self.jobs.ask_site("nudge", post=post, pause=0),
+                         {"sent": 0})
+        url, headers = calls[0]
+        self.assertTrue(url.endswith("/internal/run/nudge"))
+        self.assertEqual(headers["Authorization"],
+                         f"Bearer {self.jobs.token('nudge')}")
+
+    def test_a_refusal_from_the_site_is_not_retried(self):
+        calls = []
+
+        class Reply:
+            status_code = 403
+            text = "no"
+
+        def post(url, headers, timeout):
+            calls.append(url)
+            return Reply()
+        with self.assertRaises(RuntimeError):
+            self.jobs.ask_site("nudge", post=post, pause=0)
+        self.assertEqual(len(calls), 1)
