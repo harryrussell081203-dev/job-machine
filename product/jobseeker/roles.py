@@ -191,11 +191,33 @@ _TOO_SENIOR = re.compile(r"\b(manager|head|director|senior|lead|principal)\b",
 
 PLAN_VERSION = "2"     # bump when the question changes, so it is asked again
 
+# Searches per board per run, title times place. It is what a profile with
+# six titles in four places always ran, so spending it on more titles in
+# fewer places never costs the job boards more calls than before.
+SEARCH_BUDGET = 24
+
+
+def max_titles(profile) -> int:
+    """How many titles the plan may keep for what they asked for.
+
+    Five, unless they named more and search few enough places to afford
+    them. On 2 December an account searching Aberdeen, Edinburgh, Glasgow
+    and the whole UK narrowed to Aberdeen and named twenty-one titles. With
+    five kept, its searches fell from 24 to 6, sixteen titles were never
+    looked for, and the next run found 11 adverts where the one before
+    found 60. One place should mean more titles searched in it, not fewer
+    searches.
+    """
+    places = max(1, len(getattr(profile, "locations", None) or []))
+    room = SEARCH_BUDGET // places - MAX_FROM_HISTORY
+    named = len(split_roles(profile.target_roles or []))
+    return max(MAX_TITLES, min(named, room))
+
 
 def fingerprint(profile, cv_text: str = "") -> str:
     """What the titles were worked out from. A change to any of it asks
     again; nothing else does."""
-    parts = [PLAN_VERSION, *(profile.target_roles or []),
+    parts = [PLAN_VERSION, str(max_titles(profile)), *(profile.target_roles or []),
              *[f"{r.title}|{r.org}|{r.detail}" for r in profile.history or []],
              *(profile.qualifications or []), (cv_text or "")[:2000]]
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
@@ -206,7 +228,7 @@ def prompt_for(profile, cv_text: str = "") -> str:
         f"{r.title} at {r.org}" + (f" ({r.detail})" if r.detail else "")
         for r in profile.history or []) or "none given"
     return PROMPT.format(
-        max_history=MAX_FROM_HISTORY, max_titles=MAX_TITLES,
+        max_history=MAX_FROM_HISTORY, max_titles=max_titles(profile),
         asked="; ".join(profile.target_roles or []) or "not stated",
         history=history,
         qualifications="; ".join(profile.qualifications or []) or "none given",
@@ -236,7 +258,7 @@ def parse_plan(text: str, profile) -> dict:
         raise ValueError("no JSON in the answer")
     data = json.loads(match.group(0))
     senior = any(_TOO_SENIOR.search(r.title or "") for r in profile.history or [])
-    asked = _clean(data.get("asked"), MAX_TITLES, senior)
+    asked = _clean(data.get("asked"), max_titles(profile), senior)
     if not asked:
         raise ValueError("no titles for what they asked for")
     history = [t for t in _clean(data.get("from_history"), MAX_FROM_HISTORY,

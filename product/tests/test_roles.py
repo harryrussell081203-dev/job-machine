@@ -120,3 +120,34 @@ class TheModelsAnswer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FewerPlacesMeansMoreTitles(unittest.TestCase):
+    """2 December: four places narrowed to one, twenty-one titles named,
+    five kept - 24 searches became 6 and sixteen titles were never looked
+    for."""
+
+    def test_five_is_still_the_usual_number(self):
+        self.assertEqual(roles.max_titles(person(
+            target_roles=["electrician", "fitter"],
+            locations=["Leeds", "York", "Hull", "Wakefield"])), 5)
+
+    def test_one_place_and_many_titles_keeps_them(self):
+        many = [f"technician {c}" for c in "abcdefghijklmnopqrstu"]   # 21
+        p = person(target_roles=many, locations=["Aberdeen"])
+        self.assertEqual(roles.max_titles(p), 21)
+        answer = json.dumps({"asked": many, "from_history": []})
+        self.assertEqual(len(roles.parse_plan(answer, p)["asked"]), 21)
+
+    def test_never_more_searches_than_the_budget(self):
+        many = [f"technician {c}" for c in "abcdefghijklmnopqrstuvwxyz"]
+        for places in (["Aberdeen"], ["Aberdeen", "Dundee"]):
+            p = person(target_roles=many, locations=places)
+            searches = (roles.max_titles(p) + roles.MAX_FROM_HISTORY) * len(places)
+            self.assertLessEqual(searches, roles.SEARCH_BUDGET)
+
+    def test_a_new_allowance_asks_the_model_again(self):
+        many = [f"technician {c}" for c in "abcdefghij"]
+        one = person(target_roles=many, locations=["Aberdeen"])
+        four = person(target_roles=many, locations=["A", "B", "C", "D"])
+        self.assertNotEqual(roles.fingerprint(one), roles.fingerprint(four))

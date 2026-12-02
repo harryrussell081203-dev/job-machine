@@ -183,6 +183,10 @@ def searches(profile):
 # ----------------------------------------------------------------------
 # filters
 # ----------------------------------------------------------------------
+def km(miles) -> int:
+    return max(1, round(float(miles or 0) * 1.609344))
+
+
 def title_excluded(title: str, exclusions) -> str | None:
     low = f" {(title or '').lower()} "
     return next((x for x in exclusions if x.lower() in low), None)
@@ -261,7 +265,9 @@ def adzuna(profile, creds: Credentials, *, pages: int = 1, session=None,
                             # "retail assistant" anywhere in the text found
                             # SAP architects for retail clients (28 October).
                             "title_only": kw, "where": location,
-                            "distance": radius, "max_days_old": max_days,
+                            # Adzuna's distance is in KILOMETRES and the
+                            # person chose miles: 50 was searching 31.
+                            "distance": km(radius), "max_days_old": max_days,
                             "sort_by": "date",
                             "content-type": "application/json"},
                     headers=UA, timeout=30)
