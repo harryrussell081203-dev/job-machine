@@ -14,11 +14,16 @@ marketing. And it goes at most once, ever:
     noise, not help.
   - only addresses proved by a sign-in link. An address typed on /start and
     never confirmed may be somebody else's.
-  - marked as sent BEFORE sending, and not sent if the mark did not stick. A
+  - marked BEFORE sending, and not sent if the mark did not stick. A
     reminder that never arrives costs one sign-up; one that arrives every
     day costs the domain its reputation.
+  - a send the mail service REFUSED is tried again on the next run, while
+    the account is still inside its week: a refusal means nothing left. A
+    send that was cut off halfway, with no answer either way, is not.
 
-Run daily by .github/workflows/nudge.yml. Off: NUDGE_ENABLED=0.
+Run daily on the website, asked for by .github/workflows/nudge.yml (see
+site_jobs.py: the mail service refuses GitHub's addresses). Off:
+NUDGE_ENABLED=0.
 """
 
 from __future__ import annotations
@@ -65,7 +70,10 @@ def due(now: int) -> list[dict]:
         user = dict(row)
         if db.email_unconfirmed(user):
             continue
-        if db.get_meta(KEY.format(user["id"])):
+        mark = db.get_meta(KEY.format(user["id"]))
+        if mark and not mark.startswith("failed:"):
+            # "sent", or "sending": a send cut off with no answer, which
+            # may have arrived, so it is never tried twice.
             continue
         out.append(user)
     return out

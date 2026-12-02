@@ -4,10 +4,11 @@ name: nudge
 # wants, so has never been searched for (product/app/nudge.py). At most once
 # per account, only between a day and a week old, only to a proved address.
 #
-# Needs BREVO_API_KEY and APP_SMTP_ADDRESS as repository secrets, the same
-# values the tips job uses.
+# This job only ASKS the website to send them: the mail service refuses a
+# GitHub runner's address (product/app/site_jobs.py). Needs BASE_URL and
+# SECRET_KEY as repository secrets, nothing else.
 #
-# Off: repository variable NUDGE_ENABLED=0.
+# Off: NUDGE_ENABLED=0 on the website (Render), where the sending happens.
 
 on:
   schedule:
@@ -38,20 +39,13 @@ jobs:
           cache-dependency-path: product/requirements.txt
       - name: Install
         run: pip install -r requirements.txt
-      - name: Remind accounts with no job set
+      - name: Ask the website to remind accounts with no job set
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
-          CREDENTIAL_KEY: ${{ secrets.CREDENTIAL_KEY }}
           BASE_URL: ${{ secrets.BASE_URL }}
-          STRIPE_PAYMENT_LINK: ${{ secrets.STRIPE_PAYMENT_LINK }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
-          APP_SMTP_ADDRESS: ${{ secrets.APP_SMTP_ADDRESS }}
-          NUDGE_ENABLED: ${{ vars.NUDGE_ENABLED }}
         run: |
-          if [ -z "${DATABASE_URL}" ] || [ -z "${BREVO_API_KEY}" ]; then
-            echo "::error::DATABASE_URL and BREVO_API_KEY must be repository secrets."
+          if [ -z "${SECRET_KEY}" ] || [ -z "${BASE_URL}" ]; then
+            echo "::error::SECRET_KEY and BASE_URL must be repository secrets."
             exit 1
           fi
-          python -m app.nudge
+          python -m app.site_jobs nudge

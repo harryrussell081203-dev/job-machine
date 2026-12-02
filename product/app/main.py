@@ -2355,6 +2355,30 @@ async def outreach_relay(request: Request):
     return JSONResponse(reply, status_code=status)
 
 
+@app.post("/internal/run/{job}")
+def site_job(job: str, request: Request):
+    """One of a fixed list of daily emailing jobs, asked for by GitHub's
+    schedule and run here, where the mail service accepts the address. The
+    caller names the job and nothing else. See site_jobs.py.
+
+    Plain def on purpose: FastAPI runs it in the thread pool, so a job that
+    sends a few emails never holds up anybody's page."""
+    import hmac
+    from . import site_jobs
+    if job not in site_jobs.JOBS:
+        return JSONResponse({"ok": False}, status_code=404)
+    token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if not config.SECRET_KEY or not token or not hmac.compare_digest(
+            token, site_jobs.token(job)):
+        return JSONResponse({"ok": False}, status_code=403)
+    try:
+        return JSONResponse(site_jobs.run_here(job))
+    except Exception as exc:
+        log.exception("site job %s", job)
+        return JSONResponse({"ok": False, "why": str(exc)[:200]},
+                            status_code=502)
+
+
 @app.get("/employers.json")
 def employers_json():
     """Public machine-readable mirror of /employers.
