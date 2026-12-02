@@ -10,6 +10,26 @@ a real email address to send your application to. Free, no account.</p>
 
 {% include "_finder.html" %}
 
+{# A worked example, visible without a tap. Visitors from careers advisers'
+   links were opening this page and leaving without one search: a form alone
+   does not say what comes back, and the example button needs a click and
+   JavaScript before it says anything. Made-up company, .example addresses,
+   for the reason given beside the example button. #}
+{% if not searched %}
+<div class="note" id="worked-example">
+  <p><small class="muted">WORKED EXAMPLE &middot; a made-up company</small></p>
+  <p><b>You type:</b> Kestrel Foods</p>
+  <p><b>You get back:</b></p>
+  <ul>
+    <li><b>fiona.menzies@kestrelfoods.example</b> &mdash; named person, the
+      HR Manager. <i>This is the one.</i></li>
+    <li><b>careers@kestrelfoods.example</b> &mdash; their hiring inbox.</li>
+  </ul>
+  <p>Then you write 60&ndash;90 words to the top one instead of pressing
+    Apply: a person reads it, not a portal.</p>
+</div>
+{% endif %}
+
 {% if telegram_bot %}
   <p><small>Also on Telegram: send
     <a href="https://t.me/{{ telegram_bot }}" target="_blank" rel="noopener">@{{ telegram_bot }}</a>
