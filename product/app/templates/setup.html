@@ -126,6 +126,7 @@
         <small class="hint">The job title an employer would put on the advert.
           Two or three is fine, separated by commas. "Anything" finds
           nothing.</small></label>
+      {% include "_title_chips.html" %}
       <label>Where do you live?
         <input type="text" name="location" required data-echo="place" autocomplete="address-level2"
                placeholder="e.g. Aberdeen" value="{{ q.location or '' }}">
@@ -388,6 +389,17 @@
             <option value="{{ days }}"
               {% if settings.search_days == days %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
+        </select>
+      </label>
+      <label>Which jobs to write to
+        <select name="min_score">
+          {% for bar, label in config.MATCH_BARS %}
+            <option value="{{ bar }}"
+              {% if settings.min_score == bar %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+          {% if settings.min_score not in config.MATCH_BARS|map('first')|list %}
+            <option value="{{ settings.min_score }}" selected>Scoring {{ settings.min_score }} or more</option>
+          {% endif %}
         </select>
       </label>
     </div>

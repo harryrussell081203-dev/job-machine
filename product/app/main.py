@@ -38,6 +38,7 @@ from jobseeker.profile import Profile, ProfileError, Role  # noqa: E402
 from jobseeker.profile import _not_a_place  # noqa: E402
 
 from . import funnel  # noqa: E402
+from . import work_words  # noqa: E402
 from . import letter_check, push, referrals, telegram  # noqa: E402
 from jobseeker import settings  # noqa: E402
 from . import attribution  # noqa: E402
@@ -1055,6 +1056,13 @@ async def start_read(request: Request):
         return _start_page(request, stage="check", about=text, note=(
             "I couldn't read that just now, so here are the questions "
             "instead. It's a minute's work."))
+    asked_how = work_words.problem(_items(read.get("target_roles", "")))
+    if asked_how:
+        _, ways = work_words.split(_items(read.get("target_roles", "")))
+        suggest = work_words.suggestions(ways, read.get("last_title", ""))
+        read["target_roles"] = ""
+        return _start_page(request, stage="check", answers=read, about=text,
+                           note=asked_how, suggest=suggest)
     return _start_page(request, stage="check", answers=read, about=text)
 
 
@@ -1225,6 +1233,18 @@ async def start_submit(request: Request):
         return _start_page(request, stage="check", answers=answers,
                            about=about, email=email, error=error)
 
+    # "remote" typed as the job: ask again, with real titles to tap, rather
+    # than start a search that can never find anything. See work_words.py.
+    asked_how = work_words.problem(_items(answers.get("target_roles", "")))
+    if asked_how:
+        _, ways = work_words.split(_items(answers.get("target_roles", "")))
+        suggest = work_words.suggestions(ways, answers.get("last_title", ""))
+        answers["target_roles"] = ""
+        views.outcome("start:error:way-not-job",
+                      user_agent=request.headers.get("user-agent", ""))
+        return _start_page(request, stage="check", answers=answers,
+                           about=about, email=email, error=asked_how,
+                           suggest=suggest)
     try:
         Profile.from_dict(_quick_profile(answers))
     except ProfileError as exc:
@@ -2635,6 +2655,9 @@ def _quick_profile(form) -> dict:
     annual, hourly = _pay(s("min_pay"))
     location = s("location")
     title, org = s("last_title"), s("last_org")
+    # "electrician, part time": search for the electrician, not for "part
+    # time". A contract asked for this way is still a contract asked for.
+    roles, ways = work_words.split(_items(s("target_roles")))
     return {
         "name": s("name"), "location": location, "phone": s("phone"),
         "email": "",
@@ -2644,13 +2667,14 @@ def _quick_profile(form) -> dict:
         "situation": "unemployed",
         "current_salary": 0, "may_name_employer": False,
         "min_salary_annual": annual, "min_rate_hourly": hourly,
-        "priorities": [], "wants_travel": False, "wants_contract": False,
+        "priorities": [], "wants_travel": False,
+        "wants_contract": "contract" in ways,
         "history": ([{"title": title, "org": org, "detail": ""}]
                     if title and org else []),
         "qualifications": [], "never_claim": [],
         "locations": [location] if location else [],
         "radius_miles": 25,
-        "target_roles": _items(s("target_roles")),
+        "target_roles": roles,
     }
 
 
@@ -2669,17 +2693,27 @@ async def quick_start(request: Request):
 
     form = await request.form()
     data = _quick_profile(form)
+    asked_how = work_words.problem(_items(form.get("target_roles") or ""))
     try:
         # The same validation every other route uses, so a quick profile is
         # never a weaker one - just a shorter way to fill in the same thing.
+        if asked_how:
+            raise ProfileError(asked_how)
         Profile.from_dict(data)
     except ProfileError as exc:
+        quick, suggest = dict(form), []
+        if asked_how:
+            quick["target_roles"] = ""
+            suggest = work_words.suggestions(
+                work_words.split(_items(form.get("target_roles") or ""))[1],
+                form.get("last_title") or "")
         return render(request, "setup.html", user=user,
                       cv=db.cv_summary(user["id"]), profile=None,
                       mail=db.get_mail_account(user["id"]),
                       settings=db.get_send_settings(user["id"]),
-                      vault_ready=vault.available(),
-                      quick=dict(form), quick_error=_friendly(str(exc)))
+                      vault_ready=vault.available(), quick=quick,
+                      suggest=suggest,
+                      quick_error=asked_how or _friendly(str(exc)))
 
     db.save_profile(user["id"], data)
     funnel.reached(user["id"], "onboarded", detail="quick start")
@@ -2969,6 +3003,8 @@ async def save_sending(request: Request):
         hold_minutes=clamp("hold_minutes", 60, 0, 1440),
         daily_cap=clamp("daily_cap", 12, 1, ceiling),
         search_days=clamp("search_days", 2, 1, config.MAX_SEARCH_DAYS),
+        min_score=clamp("min_score", config.DEFAULT_MATCH_BAR,
+                        config.MIN_MATCH_BAR, config.MAX_MATCH_BAR),
         follow_up=1 if form.get("follow_up") else 0,
         digest=1 if form.get("digest") else 0,
         audience=(form.get("audience") if form.get("audience") in db.AUDIENCES

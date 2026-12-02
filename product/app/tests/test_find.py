@@ -47,6 +47,24 @@ class TheFreeTool(AppTestCase):
         self.assertIn("no account", r.text)
         self.assertIn("advert", r.text.lower())
 
+    def test_a_worked_example_is_shown_before_anybody_searches(self):
+        """Adviser-linked visitors left without one search: the form alone
+        never said what comes back."""
+        page = self.client.get("/find").text
+        self.assertIn('id="worked-example"', page)
+        self.assertIn("fiona.menzies@kestrelfoods.example", page)
+
+    def test_the_worked_example_uses_no_real_address(self):
+        page = self.client.get("/find").text
+        start = page.index('id="worked-example"')
+        block = page[start:page.index("</div>", start)]
+        for address in __import__("re").findall(r"[\w.]+@[\w.]+", block):
+            self.assertTrue(address.endswith(".example"), address)
+
+    def test_the_worked_example_steps_aside_for_real_results(self):
+        page = self.find(ADVERT_WITH_A_PERSON)
+        self.assertNotIn('id="worked-example"', page)
+
     def test_it_finds_a_named_person(self):
         page = self.find(ADVERT_WITH_A_PERSON)
         self.assertIn("sarah.mcleod@northernplant.co.uk", page)

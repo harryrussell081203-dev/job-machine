@@ -65,6 +65,7 @@
                value="{{ q.target_roles or '' }}">
         <small class="hint">The title an employer would put on the advert. Two
           or three is fine, with commas.</small></label>
+      {% include "_title_chips.html" %}
     {% elif key == "location" %}
       <label>Where do you live?
         <input type="text" name="location" required data-echo="place"

@@ -194,6 +194,22 @@ SEARCH_WINDOWS = [
     (14, "Last 2 weeks"),
     (30, "Last month"),
 ]
+
+# How good a match a listing must score (out of 100) before a letter is
+# written. 70 is what the scorer has always used. Somebody after stopgap work
+# while they wait on something else wants the near misses too: a 60 is
+# usually a fair fit whose advert left the pay out. Below 50 the scorer is
+# saying "wrong job", and a letter for one of those does the person harm.
+DEFAULT_MATCH_BAR = 70
+MIN_MATCH_BAR = 50
+MAX_MATCH_BAR = 90
+MATCH_BARS = [
+    (80, "Close matches only"),
+    (70, "Good matches (recommended)"),
+    (60, "Wider: near misses too, for stopgap or interim work"),
+]
+
+
 def check_billing_config() -> None:
     """Refuse to start the WEB APP if it can take money but cannot honour it.
 
