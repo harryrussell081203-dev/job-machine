@@ -1,0 +1,92 @@
+"""What the mail service did with our emails, and lifting its block.
+
+  1. Accounts by number only: no address in the output, even inside a
+     bounce message.
+  2. A block is lifted only for an account that asked for a sign-in today.
+"""
+
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+
+from app.tests.test_app import AppTestCase  # noqa: E402
+
+
+class Resp:
+    def __init__(self, data=None, status=200, text=""):
+        self._data, self.status_code, self.text = data or {}, status, text
+
+    def json(self):
+        return self._data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+class Fake:
+    def __init__(self, blocked):
+        self.blocked, self.deleted = blocked, []
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        if url.endswith("/smtp/blockedContacts"):
+            return Resp({"contacts": [{"email": e, "reason": {"code": why}}
+                                      for e, why in self.blocked.items()]})
+        return Resp({"events": [
+            {"date": "2026-12-02T20:01:00", "event": "requests"},
+            {"date": "2026-12-02T20:01:01", "event": "blocked",
+             "reason": f"blocked: {params['email']} flagged earlier"}]})
+
+    def delete(self, url, headers=None, timeout=None):
+        self.deleted.append(url.rsplit("/", 1)[1])
+        return Resp(status=204)
+
+
+class MailReport(AppTestCase):
+    env = {"BREVO_API_KEY": "test-key", "APP_SMTP_ADDRESS": "hello@example.org"}
+
+    def setUp(self):
+        super().setUp()
+        from app import mail_report
+        self.mr = mail_report
+        db = self.main.db
+        self.willow = db.get_or_create_user("willow@example.com")
+        self.other = db.get_or_create_user("other@example.com")
+
+    def test_the_report_names_numbers_never_addresses(self):
+        fake = Fake({"willow@example.com": "contactFlaggedAsSpam"})
+        out = self.mr.report(get=fake.get)
+        text = repr(out)
+        self.assertNotIn("@example.com", text)
+        self.assertIn("<address>", text)
+        self.assertEqual(out["blocked_accounts"], [self.willow["id"]])
+        self.assertEqual(out["accounts"][str(self.willow["id"])]["BLOCKED"],
+                         "contactFlaggedAsSpam")
+
+    def test_unblock_only_for_an_account_asking_today(self):
+        fake = Fake({"willow@example.com": "hardBounce",
+                     "other@example.com": "hardBounce"})
+        self.main.ratelimit.hit("login:email:willow@example.com",
+                                limit=5, window=3600)
+        out = self.mr.unblock(get=fake.get, delete=fake.delete)
+        self.assertEqual(fake.deleted, ["willow@example.com"])
+        self.assertIn(str(self.willow["id"]), out["unblocked"])
+        self.assertIn(str(self.other["id"]), out["still_blocked"])
+        self.assertNotIn("@", repr(out))
+
+    def test_an_old_request_does_not_count(self):
+        fake = Fake({"willow@example.com": "hardBounce"})
+        self.main.ratelimit.hit("login:email:willow@example.com",
+                                limit=5, window=3600)
+        out = self.mr.unblock(get=fake.get, delete=fake.delete,
+                              now=time.time() + 3 * 86400)
+        self.assertEqual(fake.deleted, [])
+        self.assertIn(str(self.willow["id"]), out["still_blocked"])
+
+    def test_they_are_jobs_the_site_will_run(self):
+        from app import site_jobs
+        self.assertIn("mail_report", site_jobs.JOBS)
+        self.assertIn("mail_unblock", site_jobs.JOBS)
