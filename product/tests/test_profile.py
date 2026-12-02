@@ -294,3 +294,16 @@ class TooGeneralTitles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThePhoneReadsLikeAPhone(unittest.TestCase):
+    def test_a_uk_mobile_gets_its_space(self):
+        from jobseeker.profile import readable_phone
+        self.assertEqual(readable_phone("07398530978"), "07398 530978")
+        self.assertEqual(readable_phone("07398 530978"), "07398 530978")
+        self.assertEqual(readable_phone("+44 7398 530978"), "07398 530978")
+
+    def test_anything_else_is_left_as_typed(self):
+        from jobseeker.profile import readable_phone
+        self.assertEqual(readable_phone("01224 123456"), "01224 123456")
+        self.assertEqual(readable_phone("+1 555 0100"), "+1 555 0100")

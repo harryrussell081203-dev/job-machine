@@ -29,6 +29,23 @@ from dataclasses import dataclass, field
 KNOWN_PRIORITIES = ("money", "travel", "contract", "progression", "stability",
                     "hours", "location", "training")
 
+
+def readable_phone(raw: str) -> str:
+    """A UK mobile written the way people say it: 07398 530978.
+
+    Eleven digits run together is the number a recruiter misdials when they
+    copy it off a phone screen. Anything that is not plainly a UK mobile is
+    left exactly as typed, because a landline's spacing depends on its area
+    code and getting that wrong is worse than leaving it alone.
+    """
+    text = (raw or "").strip()
+    digits = re.sub(r"\D", "", text)
+    if text.startswith("+") and digits.startswith("447") and len(digits) == 12:
+        digits = "0" + digits[2:]
+    if digits.startswith("07") and len(digits) == 11:
+        return f"{digits[:5]} {digits[5:]}"
+    return text
+
 # A UK mobile or landline, loosely. Deliberately permissive: the point is to
 # catch an empty box or an obvious typo, not to police formatting of a number
 # the user will see in every letter they send anyway.
@@ -268,7 +285,7 @@ class Profile:
     # ------------------------------------------------------------------
     def signoff(self, cv_attached: bool = True) -> str:
         """The fixed last line. Same shape the engine already enforces."""
-        bits = [self.name, self.phone.strip()]
+        bits = [self.name, readable_phone(self.phone)]
         if cv_attached:
             bits.append("CV attached")
         return " / ".join(bits)
