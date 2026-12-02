@@ -192,11 +192,36 @@ def is_course_advert(title: str, description: str) -> bool:
     return bool(NOT_A_VACANCY.search(f"{title or ''} {(description or '')[:1500]}"))
 
 
+# Security clearance asked for in the advert's TEXT. Excluding "SC cleared"
+# as a title words catches almost nothing: the title says "Field Service
+# Engineer" and the requirement is in the third paragraph.
+CLEARANCE_ASKED = re.compile(
+    r"\bsecurity[\s-]+clear(?:ed|ance)\b|"
+    r"\b(?:e?DV|SC|NPPV\s*\d?|CTC)\b[\s/-]*(?:\(?[a-z ]*\)?\s*)?"
+    r"(?:clear(?:ed|ance)|vett(?:ed|ing)|level|required|essential|eligib)|"
+    r"\b(?:developed|enhanced|national security|police)\s+vetting\b|"
+    r"\b(?:obtain|gain|achieve|hold|undergo|attain)\s+(?:an?\s+|current\s+|"
+    r"active\s+)?(?:e?DV|SC|NPPV)\b|"
+    r"\b(?:active|current|valid|live)\s+(?:e?DV|SC)\b",
+    re.I)
+
+
+def clearance_asked(listing: Listing) -> bool:
+    return bool(CLEARANCE_ASKED.search(f"{listing.title}\n{listing.description}"))
+
+
+def excludes_clearance(exclusions) -> bool:
+    """The person has said no to jobs that need clearance."""
+    return any(re.search(r"clear|vett", x, re.I) for x in exclusions or ())
+
+
 def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
     """A reason to bin this listing before it costs an AI call or a send."""
     hit = title_excluded(listing.title, exclusions)
     if hit:
         return f"title excluded ({hit})"
+    if excludes_clearance(exclusions) and clearance_asked(listing):
+        return "the advert asks for security clearance"
     if is_course_advert(listing.title, listing.description):
         return "a training course being sold, not a vacancy"
     if not listing.company.strip():
