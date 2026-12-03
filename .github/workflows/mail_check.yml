@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "mail_report (read only), mail_unblock, or apology (one email to every account, once)"
+        description: "mail_report (read only), mail_unblock, apology (one email to every account, once), mail_domain (our domain in Brevo)"
         type: choice
-        options: [mail_report, mail_unblock, apology]
+        options: [mail_report, mail_unblock, apology, mail_domain]
         default: mail_report
 
 permissions:

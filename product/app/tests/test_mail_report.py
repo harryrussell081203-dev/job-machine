@@ -122,3 +122,56 @@ class Sender(NoLeak):
         self.assertTrue(out["from_is_free_mail"])
         self.assertEqual(out["brevo_domains"][0]["authenticated"], False)
         self.assertNotIn("someone", repr(out))
+
+
+class Domain(NoLeak):
+    env = {"BREVO_API_KEY": "test-key", "APP_SMTP_ADDRESS": "someone@gmail.com",
+           "BASE_URL": "https://www.recruited.example"}
+
+    def fake(self, authenticated):
+        calls = {"post": [], "put": []}
+        state = {"exists": False}
+
+        def get(url, headers=None, params=None, timeout=None):
+            if url.endswith("/senders/domains/recruited.example"):
+                if not state["exists"]:
+                    return Resp(status=404)
+                return Resp({"domain": "recruited.example",
+                             "authenticated": authenticated, "verified": True,
+                             "dns_records": {"dkim_record": {
+                                 "type": "TXT", "host_name": "mail._domainkey",
+                                 "value": "k=rsa;p=abc"}}})
+            if url.endswith("/senders"):
+                return Resp({"senders": []})
+            return Resp({})
+
+        def post(url, headers=None, json=None, timeout=None):
+            calls["post"].append((url, json))
+            state["exists"] = True
+            return Resp(status=201)
+
+        def put(url, headers=None, timeout=None):
+            calls["put"].append(url)
+            return Resp(status=200)
+        return get, post, put, calls
+
+    def test_it_adds_the_domain_and_says_what_dns_wants(self):
+        from app import mail_domain
+        get, post, put, calls = self.fake(authenticated=False)
+        out = mail_domain.run(get=get, post=post, put=put)
+        self.assertEqual(out["domain"], "recruited.example")
+        self.assertEqual(calls["post"][0][1], {"name": "recruited.example"})
+        self.assertEqual(len(calls["put"]), 1)
+        self.assertFalse(out["authenticated"])
+        self.assertEqual(out["dns_records"]["dkim_record"]["host_name"],
+                         "mail._domainkey")
+        self.assertNotIn("sender", out)
+
+    def test_once_authenticated_it_adds_the_sender(self):
+        from app import mail_domain
+        get, post, put, calls = self.fake(authenticated=True)
+        out = mail_domain.run(get=get, post=post, put=put)
+        self.assertTrue(out["authenticated"])
+        self.assertEqual(out["sender"], "hello@recruited.example added")
+        self.assertIn(({"name": "Recruited", "email": "hello@recruited.example"}),
+                      [j for _, j in calls["post"]])

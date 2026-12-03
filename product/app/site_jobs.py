@@ -58,13 +58,18 @@ def _mail_unblock():
     return mail_report.unblock()
 
 
+def _mail_domain():
+    from . import mail_domain
+    return mail_domain.run()
+
+
 def _apology():
     from . import apology
     return apology.send_due()
 
 
 JOBS = {"nudge": _nudge, "tips": _tips, "mailbox": _mailbox,
-        "apology": _apology,
+        "apology": _apology, "mail_domain": _mail_domain,
         "welcome_back": _welcome_back, "mail_report": _mail_report,
         "mail_unblock": _mail_unblock}
 
