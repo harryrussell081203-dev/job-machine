@@ -6,7 +6,10 @@
 //   - checks a step's boxes before moving on, so nobody finds out on the
 //     last screen that the first was empty;
 //   - turns job pills into the job box's text, radius taps into miles, and
-//     the pay slider into the pay box, which is what the server reads.
+//     the pay slider into the pay box, which is what the server reads;
+//   - reads a CV the moment one is chosen (POST /start/cv), fills in every
+//     box it can - never over something already typed - and says what it
+//     filled and what is left. The file itself goes with the finished form.
 // The server checks everything again with the same Profile as before.
 (function () {
   var form = document.getElementById("flow");
@@ -137,22 +140,118 @@
       : have.length ? have.length + " of " + MOST + " picked" : "";
   }
 
-  if (roleBox) {
-    picks.forEach(function (p) {
-      p.addEventListener("click", function () {
-        var title = p.getAttribute("data-pick");
-        var list = items();
-        var at = list.map(lower).indexOf(lower(title));
-        if (at >= 0) list.splice(at, 1);
-        else if (list.length >= MOST) return syncPicks(true);
-        else list.push(title);
-        roleBox.value = list.join(", ");
-        roleBox.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+  var pickBox = document.getElementById("picks");
+  if (roleBox && pickBox) {
+    pickBox.addEventListener("click", function (ev) {
+      var p = ev.target.closest("[data-pick]");
+      if (!p) return;
+      var title = p.getAttribute("data-pick");
+      var list = items();
+      var at = list.map(lower).indexOf(lower(title));
+      if (at >= 0) list.splice(at, 1);
+      else if (list.length >= MOST) return syncPicks(true);
+      else list.push(title);
+      roleBox.value = list.join(", ");
+      roleBox.dispatchEvent(new Event("input", { bubbles: true }));
     });
     roleBox.addEventListener("input", function () { syncPicks(false); });
     syncPicks(false);
   }
+
+  // Titles a CV suggested go first in the pills, ready to tap.
+  function addPicks(titles) {
+    if (!pickBox) return;
+    var have = picks.map(function (p) { return lower(p.getAttribute("data-pick")); });
+    titles.slice().reverse().forEach(function (t) {
+      if (!t || have.indexOf(lower(t)) >= 0) return;
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill lav fromcv";
+      b.setAttribute("data-pick", t);
+      b.setAttribute("aria-pressed", "false");
+      b.textContent = t;
+      pickBox.insertBefore(b, pickBox.firstChild);
+      picks.unshift(b);
+    });
+    syncPicks(false);
+  }
+
+  // --- step 2: the CV ----------------------------------------------------
+  var cvInput = document.getElementById("cvfile");
+  var cvState = document.getElementById("cvstate");
+  var cvLabel = document.getElementById("cvlabel");
+
+  function fill(name, value) {
+    var el = form.querySelector('input[name="' + name + '"]');
+    if (!el || !value || el.value.trim()) return false;
+    el.value = value;
+    el.classList.add("fromcv");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+
+  function list(id, lines) {
+    var ul = document.getElementById(id);
+    if (!ul) return;
+    ul.textContent = "";
+    lines.forEach(function (line) {
+      var li = document.createElement("li");
+      li.textContent = line;
+      ul.appendChild(li);
+    });
+  }
+
+  function useReading(data) {
+    var f = data.fields || {};
+    ["name", "email", "phone", "location", "target_roles",
+     "last_title", "last_org"].forEach(function (k) { fill(k, f[k]); });
+    if (f.level && !form.querySelector('input[name="level"]:checked')) {
+      var lvl = form.querySelector('input[name="level"][value="' + f.level + '"]');
+      if (lvl) lvl.checked = true;
+    }
+    if (data.history && data.history.length) {
+      document.getElementById("cv_history").value = JSON.stringify(data.history);
+    }
+    if (data.qualifications && data.qualifications.length) {
+      document.getElementById("cv_quals").value = JSON.stringify(data.qualifications);
+    }
+    addPicks(data.roles || []);
+    list("cvfilled", data.filled && data.filled.length ? data.filled
+                                                        : ["Nothing we could read"]);
+    list("cvleft", data.left || []);
+    var box = document.getElementById("cvresult");
+    if (box) box.hidden = false;
+  }
+
+  if (cvInput) cvInput.addEventListener("change", function () {
+    var file = cvInput.files && cvInput.files[0];
+    if (!file) return;
+    if (cvLabel) cvLabel.textContent = file.name;
+    cvState.className = "cvstate";
+    cvState.textContent = "Reading your CV\u2026 about ten seconds.";
+    var body = new FormData();
+    body.append("cv", file);
+    fetch("/start/cv", { method: "POST", body: body, credentials: "same-origin" })
+      .then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
+      .then(function (res) {
+        var ok = res[0], data = res[1] || {};
+        if (!ok) {
+          cvState.className = "cvstate bad";
+          cvState.textContent = data.error || "That file could not be used.";
+          cvInput.value = "";
+          if (cvLabel) cvLabel.textContent = "Upload my CV";
+          return;
+        }
+        useReading(data);
+        cvState.textContent = data.read
+          ? "Done. Check each step: anything wrong, just change it."
+          : "Your CV is kept and goes with every letter, but we couldn't read it just now. Fill in the next steps.";
+      })
+      .catch(function () {
+        cvState.className = "cvstate bad";
+        cvState.textContent = "Couldn't send it just now. Try again, or type it in instead.";
+      });
+  });
 
   // --- step 2: the miles chosen change what the town line says ------------
   var place = form.querySelector('input[name="location"]');
@@ -176,9 +275,9 @@
   // a slider offering £12.50 would quietly mean £13.
   var RANGE = {
     year: { min: 15000, max: 100000, step: 1000, start: 25000,
-            lo: "£15k", hi: "£100k", per: "a year, at least" },
+            lo: "£15k", hi: "£100k", per: "a year, ideally" },
     hour: { min: 11, max: 40, step: 1, start: 13,
-            lo: "£11", hi: "£40", per: "an hour, at least" }
+            lo: "£11", hi: "£40", per: "an hour, ideally" }
   };
   var unit = "year";
 

@@ -15,6 +15,16 @@ sys.path.insert(0, ROOT)
 from app.tests.test_app import AppTestCase  # noqa: E402
 
 
+class NoLeak(AppTestCase):
+    """build_app leaves what it sets in os.environ; a Brevo key left behind
+    makes every later test try to send real mail."""
+
+    def setUp(self):
+        for k in ("BREVO_API_KEY", "APP_SMTP_ADDRESS"):
+            self.addCleanup(os.environ.pop, k, None)
+        super().setUp()
+
+
 class Resp:
     def __init__(self, data=None, status=200, text=""):
         self._data, self.status_code, self.text = data or {}, status, text
@@ -45,7 +55,7 @@ class Fake:
         return Resp(status=204)
 
 
-class MailReport(AppTestCase):
+class MailReport(NoLeak):
     env = {"BREVO_API_KEY": "test-key", "APP_SMTP_ADDRESS": "hello@example.org"}
 
     def setUp(self):
@@ -90,3 +100,25 @@ class MailReport(AppTestCase):
         from app import site_jobs
         self.assertIn("mail_report", site_jobs.JOBS)
         self.assertIn("mail_unblock", site_jobs.JOBS)
+
+
+class Sender(NoLeak):
+    env = {"BREVO_API_KEY": "test-key", "APP_SMTP_ADDRESS": "someone@gmail.com"}
+
+    def test_it_names_the_domain_never_the_address(self):
+        from app import mail_report
+
+        def get(url, headers=None, params=None, timeout=None):
+            if url.endswith("/senders/domains"):
+                return Resp({"domains": [{"domain_name": "example.org",
+                                          "authenticated": False,
+                                          "verified": True}]})
+            if url.endswith("/senders"):
+                return Resp({"senders": [{"email": "someone@gmail.com",
+                                          "active": True}]})
+            return Resp({})
+        out = mail_report.sender(get)
+        self.assertEqual(out["from_domain"], "gmail.com")
+        self.assertTrue(out["from_is_free_mail"])
+        self.assertEqual(out["brevo_domains"][0]["authenticated"], False)
+        self.assertNotIn("someone", repr(out))

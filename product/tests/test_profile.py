@@ -50,10 +50,16 @@ class TestValidation(unittest.TestCase):
             Profile(**good(current_salary=0))
         self.assertIn("current_salary", str(ctx.exception))
 
-    def test_no_floor_at_all_is_refused(self):
+    def test_no_floor_at_all_is_refused_when_the_floor_is_strict(self):
         with self.assertRaises(ProfileError) as ctx:
-            Profile(**good(min_salary_annual=0, min_rate_hourly=0))
+            Profile(**good(min_salary_annual=0, min_rate_hourly=0,
+                           pay_rule="strict"))
         self.assertIn("floor", str(ctx.exception))
+
+    def test_no_figure_is_fine_when_pay_is_a_preference(self):
+        """Pay is a target by default (2 December): with no figure, the
+        scorer ranks better-paid work first against the usual rate."""
+        Profile(**good(min_salary_annual=0, min_rate_hourly=0))
 
     def test_bad_phone_is_refused(self):
         with self.assertRaises(ProfileError):

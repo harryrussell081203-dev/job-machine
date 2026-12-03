@@ -40,12 +40,13 @@ EVENTS = (
     {f"land:scroll:{s}" for s in SCROLL}
     | {f"land:cta:{c}" for c in CTAS}
     | {"land:try", "start:typing", "start:next", "start:boxes",
-       "start:describe", "land:signin",
+       "start:describe", "land:signin", "start:cv:skip",
        "start:left:describe-empty", "start:left:describe-typed",
        "start:left:check", "why:shown", "why:dismissed"}
-    # The five-step sign-up: each step reached, and the one left on.
-    | {f"start:step:{n}" for n in range(2, 6)}
-    | {f"start:left:step-{n}" for n in range(1, 6)}
+    # The sign-up's steps (welcome is 1): each one reached, and the one
+    # left on.
+    | {f"start:step:{n}" for n in range(2, 9)}
+    | {f"start:left:step-{n}" for n in range(1, 9)}
     | {f"why:{r}" for r in REASONS}
 )
 
@@ -170,10 +171,11 @@ def report(*, since: float) -> dict:
         ("Tapped a sign-up button", taps),
         ("Opened the sign-up page", n("real:start")),
         ("Started typing", n("start:typing")),
-        ("Pressed Next", n("start:next")),
-        ("Reached step 3: last job", n("start:step:3")),
-        ("Reached step 4: pay", n("start:step:4")),
-        ("Reached step 5: contact", n("start:step:5")),
+        ("Tapped Find my next job", n("start:next")),
+        ("Past the CV step", n("start:step:3")),
+        ("Reached the job step", n("start:step:4")),
+        ("Reached pay", n("start:step:7")),
+        ("Reached the last step", n("start:step:8")),
         ("Finished: account made or link sent", joined),
     ]
     funnel, prev = [], None

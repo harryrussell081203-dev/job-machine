@@ -57,6 +57,21 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # licenses the "I am not desperate" note in a follow-up.
 SITUATIONS = ("employed", "unemployed", "notice_period", "student")
 
+# How the pay figure is used (2 December). "prefer": a target - better-paid
+# work ranks higher, lower pay costs points, and a job that does not say is
+# given an estimate - but nothing is thrown away for pay alone. "strict": the
+# old floor, where an advert that STATES less is skipped unread.
+PAY_RULES = ("prefer", "strict")
+
+# Optional ways to shape the search. Every one is a nudge to the scorer,
+# never a filter, so leaving them empty costs nothing.
+LEVELS = ("", "entry", "mid", "senior", "lead")
+LEVEL_WORDS = {"entry": "ENTRY level (0 to 2 years)",
+               "mid": "MID level (3 to 5 years)",
+               "senior": "SENIOR (6 to 10 years)",
+               "lead": "LEAD (10+ years, runs a team)"}
+WORK_STYLES = ("remote", "hybrid", "onsite")
+
 # The real case this was written for: somebody typed
 #
 #     locations = ["United Kingdom europe oil hotspots"]
@@ -159,6 +174,7 @@ class Profile:
     # --- the floor ----------------------------------------------------
     min_salary_annual: int = 0
     min_rate_hourly: int = 0
+    pay_rule: str = "prefer"
 
     # --- what they want -----------------------------------------------
     priorities: list[str] = field(default_factory=list)
@@ -195,6 +211,13 @@ class Profile:
     experience_titles: list[str] = field(default_factory=list)
     wanted_work: str = ""
 
+    # --- optional shaping (all nudges to the scorer) -------------------
+    level: str = ""
+    work_style: list[str] = field(default_factory=list)
+    look_for: list[str] = field(default_factory=list)
+    avoid: list[str] = field(default_factory=list)
+    sectors: list[str] = field(default_factory=list)
+
     def __post_init__(self) -> None:
         self.validate()
 
@@ -224,10 +247,22 @@ class Profile:
                 "situation is 'employed' but current_salary is 0 - without it "
                 "nothing can tell whether a listing is a rise or a pay cut")
 
-        if not self.min_salary_annual and not self.min_rate_hourly:
+        if self.pay_rule not in PAY_RULES:
+            problems.append(
+                f"pay_rule {self.pay_rule!r} unknown - one of {list(PAY_RULES)}")
+        # A floor is required only where it throws things away. As a target
+        # it can be left out: better-paid work still ranks first.
+        if (self.pay_rule == "strict" and not self.min_salary_annual
+                and not self.min_rate_hourly):
             problems.append(
                 "set min_salary_annual or min_rate_hourly - with no floor the "
                 "machine will write to jobs that pay less than you earn now")
+        if self.level not in LEVELS:
+            problems.append(f"level {self.level!r} unknown - one of {list(LEVELS)}")
+        for w in self.work_style:
+            if w not in WORK_STYLES:
+                problems.append(
+                    f"work_style {w!r} unknown - one of {list(WORK_STYLES)}")
 
         # A floor below what you already earn is almost always a typo, and it
         # is an expensive one: it opens the gate to every sideways move going.
@@ -336,6 +371,19 @@ class Profile:
             from .roles import describe
             out.append("- TARGET ROLES: " + describe(self) + ".")
 
+        if self.level:
+            out.append(f"- CAREER LEVEL: {LEVEL_WORDS[self.level]}.")
+        if self.work_style:
+            words = {"remote": "remote", "hybrid": "hybrid", "onsite": "on-site"}
+            out.append("- HOW THEY WANT TO WORK: "
+                       + ", ".join(words[w] for w in self.work_style) + ".")
+        if self.look_for:
+            out.append("- THEY WOULD LIKE: " + "; ".join(self.look_for) + ".")
+        if self.sectors:
+            out.append("- INDUSTRIES THEY PREFER: " + ", ".join(self.sectors) + ".")
+        if self.avoid:
+            out.append("- THEY DO NOT WANT: " + "; ".join(self.avoid) + ".")
+
         return "\n".join(out)
 
     def _priority_line(self, p: str) -> str:
@@ -345,6 +393,11 @@ class Profile:
                 floor.append(f"at least GBP {self.min_salary_annual:,} a year")
             if self.min_rate_hourly:
                 floor.append(f"GBP {self.min_rate_hourly} an hour on a contract")
+            if self.pay_rule != "strict":
+                target = (" Aiming for " + ", or ".join(floor).replace(
+                    "at least ", "") + "." if floor else "")
+                return (f"MONEY.{target} Better-paid work comes first; less "
+                        "is not ruled out.")
             joined = ", or ".join(floor) if floor else "a rise on what they earn now"
             return f"MONEY. {joined}. Below that is not of interest."
         if p == "travel":

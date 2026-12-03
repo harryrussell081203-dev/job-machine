@@ -147,6 +147,8 @@ Return ONLY a JSON object with these keys:
                     "title", "org" and "detail". detail is one short factual
                     sentence about what they did there, with a number in it
                     if the CV gives one.
+  years             whole years of work the CV's dates add up to, or 0 if
+                    the CV gives no dates.
 
 Rules that matter more than completeness:
 
@@ -217,6 +219,12 @@ def parse_suggestion(raw: str) -> dict:
             items = [str(v).strip()[:120] for v in value if str(v).strip()]
             if items:
                 out[key] = items[:cap]
+    try:
+        years = int(float(data.get("years") or 0))
+    except (TypeError, ValueError):
+        years = 0
+    if 0 < years <= 60:
+        out["years"] = years
     history = data.get("history")
     if isinstance(history, list):
         rows = []

@@ -67,7 +67,7 @@ class StartCase(AppTestCase):
         self.confirms = []
         real_confirm = self.main.auth.send_confirm_email
         self.main.auth.send_confirm_email = (
-            lambda address, link, waiting="": self.confirms.append(
+            lambda address, link, waiting="", code="": self.confirms.append(
                 (address, link, waiting)))
         self.addCleanup(setattr, self.main.auth, "send_confirm_email",
                         real_confirm)
@@ -111,9 +111,11 @@ class TheFirstScreen(StartCase):
         self.assertIn('class="flow"', page)
         self.assertIn('action="/start#starterror"', page)
         self.assertIn('name="flow" value="steps"', page)
-        for n in range(1, 6):
+        for n in range(1, 9):
             self.assertIn(f'data-step="{n}"', page)
-        for field in list(ALL) + ["radius"]:
+        for field in list(ALL) + ["radius", "cv", "level", "work_style",
+                                  "pay_rule", "look_for", "avoid", "sectors",
+                                  "work_types", "audience"]:
             self.assertIn(f'name="{field}"', page, field)
         self.assertIn("/static/flow.js", page)
         self.assertIn("/static/flow.css", page)
@@ -132,7 +134,7 @@ class TheFirstScreen(StartCase):
         self.assertIn('action="/start/read"', page)
         self.assertIn('name="about"', page)
         self.assertNotIn('name="phone"', page)
-        self.assertNotIn("/static/flow.css", page)
+        self.assertNotIn('class="flow"', page)
 
 
 class TheSteps(StartCase):
@@ -159,19 +161,19 @@ class TheSteps(StartCase):
     def test_a_refused_answer_reopens_its_own_step(self):
         page = self.client.post("/start", data=dict(
             self.ANSWERS, email="not-an-address")).text
-        self.assertIn('data-open="5"', page)
+        self.assertIn('data-open="3"', page)
         self.assertIn('class="flow"', page)
         self.assertEqual(page.count('id="starterror"'), 1)
         page = self.client.post("/start", data=dict(
             self.ANSWERS, min_pay="lots", email="sam@example.com")).text
-        self.assertIn('data-open="4"', page)
+        self.assertIn('data-open="7"', page)
         # What was typed is still there to fix, not wiped.
         self.assertIn('value="Forklift driver"', page)
 
     def test_a_way_of_working_reopens_the_job_step(self):
         page = self.client.post("/start", data=dict(
             self.ANSWERS, target_roles="remote", email="sam@example.com")).text
-        self.assertIn('data-open="1"', page)
+        self.assertIn('data-open="4"', page)
 
     def test_the_sentence_route_still_goes_back_to_the_questions(self):
         answers = dict(self.ANSWERS)
@@ -216,7 +218,8 @@ class ANewAddressIsStraightIn(StartCase):
     def test_no_link_before_the_search_starts(self):
         r = self.join()
         self.assertEqual(r.status_code, 303)
-        self.assertEqual(r.headers["location"], "/dashboard?welcome=1#welcome")
+        # The mood board's last two screens: alerts, then "You're in".
+        self.assertEqual(r.headers["location"], "/welcome")
         self.assertEqual(self.mail, [])
         profile = self.profile()
         self.assertEqual(profile["target_roles"], ["warehouse operative"])
@@ -577,3 +580,118 @@ class SigningInWithACode(StartCase):
         r = self.client.post("/login/code", data={"code": self.codes[-1]},
                              follow_redirects=False)
         self.assertEqual(r.status_code, 303)
+
+
+CV_TEXT = b"""Sam Example
+Leeds | 07700 900123 | sam@example.com
+Forklift driver, Tesco, 2019 - 2024. Moved 400 pallets a shift.
+Warehouse operative, Asda, 2016 - 2019.
+Counterbalance forklift licence (B1)."""
+
+CV_READING = {
+    "name": "Sam Example", "location": "Leeds", "phone": "07700 900123",
+    "email": "sam@example.com",
+    "target_roles": ["Forklift driver", "Warehouse operative", "Reach truck driver"],
+    "qualifications": ["Counterbalance forklift licence (B1)"],
+    "history": [{"title": "Forklift driver", "org": "Tesco",
+                 "detail": "Moved 400 pallets a shift."},
+                {"title": "Warehouse operative", "org": "Asda", "detail": ""}],
+    "years": 8,
+}
+
+
+class TheCVComesFirst(StartCase):
+    """2 December: the CV is the first thing the sign-up offers, and fills in
+    everything it can before a single question is asked."""
+
+    def read(self, reading=CV_READING):
+        import json
+        with patch("app.ai.gemini_now", return_value=json.dumps(reading)):
+            return self.client.post(
+                "/start/cv", files={"cv": ("cv.txt", CV_TEXT, "text/plain")})
+
+    def test_it_is_the_first_step(self):
+        page = self.client.get("/start").text
+        welcome, rest = page.split('data-step="2"', 1)
+        self.assertIn('name="cv"', rest.split('data-step="3"', 1)[0])
+        self.assertIn('enctype="multipart/form-data"', page)
+
+    def test_a_cv_fills_in_the_steps_and_says_what_is_left(self):
+        data = self.read().json()
+        self.assertTrue(data["read"])
+        f = data["fields"]
+        self.assertEqual(f["name"], "Sam Example")
+        self.assertEqual(f["location"], "Leeds")
+        self.assertEqual(f["last_title"], "Forklift driver")
+        self.assertEqual(f["last_org"], "Tesco")
+        self.assertEqual(f["level"], "senior")
+        self.assertIn("Forklift driver", f["target_roles"])
+        self.assertIn("Your work history", data["filled"])
+        self.assertIn("Qualifications and tickets", data["filled"])
+        self.assertIn("The pay you're after", data["left"])
+        self.assertNotIn("Your name", data["left"])
+
+    def test_what_a_cv_leaves_out_is_said(self):
+        thin = {"name": "Sam Example", "history": []}
+        data = self.read(thin).json()
+        self.assertIn("Your phone number", data["left"])
+        self.assertIn("Your last job", data["left"])
+
+    def test_an_unreadable_model_still_answers(self):
+        with patch("app.ai.gemini_now", side_effect=RuntimeError("down")):
+            r = self.client.post("/start/cv",
+                                 files={"cv": ("cv.txt", CV_TEXT, "text/plain")})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["read"])
+
+    def test_a_file_that_is_not_a_cv_is_refused(self):
+        r = self.client.post("/start/cv",
+                             files={"cv": ("cv.exe", b"MZ\x90\x00", "application/octet-stream")})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("error", r.json())
+
+    def test_the_cv_and_what_it_said_are_kept_with_the_account(self):
+        import json
+        data = dict(ALL, flow="steps", level="senior", work_style="hybrid",
+                    look_for="day shifts", avoid="night shifts",
+                    sectors="logistics", audience="employers",
+                    work_types="permanent",
+                    cv_history=json.dumps(CV_READING["history"]),
+                    cv_quals=json.dumps(CV_READING["qualifications"]))
+        data["last_title"], data["last_org"] = "Forklift driver", "Tesco"
+        r = self.client.post("/start", data=data,
+                             files={"cv": ("cv.txt", CV_TEXT, "text/plain")},
+                             follow_redirects=False)
+        self.assertEqual(r.headers["location"], "/welcome")
+        user = self.main.db.get_user_by_email("sam@example.com")
+        self.assertTrue(self.main.db.cv_summary(user["id"]))
+        p = self.profile()
+        self.assertEqual([h["org"] for h in p["history"]], ["Tesco", "Asda"])
+        self.assertEqual(p["qualifications"], CV_READING["qualifications"])
+        self.assertEqual(p["level"], "senior")
+        self.assertEqual(p["work_style"], ["hybrid"])
+        self.assertEqual(p["look_for"], ["day shifts"])
+        self.assertEqual(p["avoid"], ["night shifts"])
+        self.assertEqual(p["pay_rule"], "prefer")
+        rules = self.main.db.get_send_settings(user["id"])
+        self.assertEqual(rules["audience"], "employers")
+        self.assertEqual(rules["work_types"], "permanent")
+
+    def test_a_strict_floor_only_when_asked(self):
+        self.client.post("/start", data=dict(ALL, flow="steps", pay_rule="strict"))
+        self.assertEqual(self.profile()["pay_rule"], "strict")
+
+
+class YoureIn(StartCase):
+    def test_after_sign_up_it_says_what_is_left(self):
+        self.client.post("/start", data=dict(ALL, flow="steps"))
+        page = self.client.get("/welcome").text
+        self.assertIn("You&rsquo;re in", page)
+        self.assertIn("Still to fill in", page)
+        self.assertIn("Connect your email", page)
+        self.assertIn("Upload your CV", page)
+        self.assertIn('class="tabbar"', page)
+
+    def test_signed_out_it_asks_you_to_sign_in(self):
+        r = self.client.get("/welcome", follow_redirects=False)
+        self.assertNotEqual(r.status_code, 200)

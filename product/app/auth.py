@@ -144,6 +144,27 @@ def check_code(email: str, jti: str, typed: str) -> bool:
     return len(digits) == 6 and hmac.compare_digest(digits, login_code(email, jti))
 
 
+def issue_code(email: str, jti: str, ttl: int | None = None) -> str:
+    """The code for this link, recorded so it also works typed with the
+    email address on ANY device (3 December: a code that only worked in the
+    window that asked was no use to somebody reading it on their phone and
+    signing in on the app). Spent with the link, as one key."""
+    ttl = config.MAGIC_LINK_MAX_AGE if ttl is None else ttl
+    try:
+        db.save_login_code(jti, email, int(time.time()) + int(ttl))
+    except Exception:
+        pass        # the cookie path still works; never block the email
+    return login_code(email, jti)
+
+
+def find_code(email: str, typed: str) -> str:
+    """The link id a code typed with this address belongs to, or ""."""
+    for jti in db.live_login_codes(email):
+        if check_code(email, jti, typed):
+            return jti
+    return ""
+
+
 # ----------------------------------------------------------------------
 # sessions
 # ----------------------------------------------------------------------
@@ -201,8 +222,8 @@ def _body(link: str, waiting: str = "", code: str = "") -> str:
                "There is no password to make up.\n\n" if waiting else
                "Tap the link below and you are signed in to Recruited. There "
                "is no password to make up.\n\n")
-    typed = (f"Or type this code on the screen where you asked for it:\n\n"
-             f"    {spaced(code)}\n\n" if code else "")
+    typed = (f"Or sign in anywhere - the app included - with your email and "
+             f"this code:\n\n    {spaced(code)}\n\n" if code else "")
     return (opening +
             f"{link}\n\n" + typed +
             "It works once, and it runs out after fifteen minutes. If that "
@@ -222,8 +243,9 @@ def _html(link: str, code: str = "", waiting: str = "") -> str:
     head = (f"Tap the button and your search for {html.escape(waiting)} starts."
             if waiting else "Tap the button and you are signed in to Recruited.")
     code_block = (
-        '<p style="margin:26px 0 6px;font-size:15px;color:#56514a">Or type this '
-        'code on the screen where you asked for it:</p>'
+        '<p style="margin:26px 0 6px;font-size:15px;color:#56514a">Or sign in '
+        'anywhere, the app included, with your email and this code at '
+        f'{html.escape(config.BASE_URL)}/login:</p>'
         '<p style="margin:0;font:900 34px/1.1 -apple-system,Segoe UI,Roboto,'
         'Helvetica,Arial,sans-serif;letter-spacing:4px;color:#141414">'
         f'{html.escape(spaced(code))}</p>' if code else "")
@@ -330,7 +352,7 @@ def send_login_email(address: str, link: str, waiting: str = "",
 CONFIRM_SUBJECT = "Your search has started"
 
 
-def _confirm_body(link: str, waiting: str = "") -> str:
+def _confirm_body(link: str, waiting: str = "", code: str = "") -> str:
     """Sent once, after an account was made on /start without a link.
 
     The person is already in and their search is running, so this asks for
@@ -343,6 +365,9 @@ def _confirm_body(link: str, waiting: str = "") -> str:
             "One tap confirms this is your email. It also signs you in on "
             "any other phone or computer:\n\n"
             f"{link}\n\n"
+            + (f"Or sign in anywhere - the app included - with your email "
+               f"and this code, at {config.BASE_URL}/login:\n\n"
+               f"    {spaced(code)}\n\n" if code else "") +
             "The link works once and lasts a day. You can keep using "
             "Recruited without it; you need it before letters go out from a "
             "Recruited address, because employers' replies come here.\n\n"
@@ -350,9 +375,14 @@ def _confirm_body(link: str, waiting: str = "") -> str:
             "to this address unless the link is tapped.\n")
 
 
-def send_confirm_email(address: str, link: str, waiting: str = "") -> None:
-    """The one email an instant sign-up gets, by the same route as links."""
-    send_app_email(address, CONFIRM_SUBJECT, _confirm_body(link, waiting))
+def send_confirm_email(address: str, link: str, waiting: str = "",
+                       code: str = "") -> None:
+    """The one email an instant sign-up gets, by the same route as links.
+    Carries a sign-in code too (3 December): every sign-up gets one."""
+    subject = (f"{spaced(code)} is your Recruited sign-in code - your search "
+               "has started" if code else CONFIRM_SUBJECT)
+    send_app_email(address, subject, _confirm_body(link, waiting, code),
+                   html_body=_html(link, code, waiting))
 
 
 def send_app_email(address: str, subject: str, body: str, *,

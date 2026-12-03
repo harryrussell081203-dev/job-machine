@@ -82,6 +82,45 @@ def _events(address: str, get=httpx.get) -> list[str]:
     return lines
 
 
+FREEMAIL = ("gmail.com", "googlemail.com", "outlook.com", "hotmail.com",
+            "hotmail.co.uk", "live.com", "live.co.uk", "yahoo.com",
+            "yahoo.co.uk", "icloud.com", "me.com", "aol.com", "proton.me",
+            "protonmail.com")
+
+
+def sender(get=httpx.get) -> dict:
+    """Where our email says it comes from, and whether that can be trusted
+    by the inbox receiving it. Domains only: the address may be personal.
+
+    The usual reason a delivered email is never seen: a From address at
+    gmail.com (or any free mail) sent by a service that is not Gmail fails
+    the checks Gmail runs on its own domain, and since 2024 Gmail files that
+    in Spam. The fix is a From address at a domain we own, authenticated in
+    Brevo (DKIM and DMARC records in its DNS)."""
+    domain = (config.SMTP_ADDRESS or "").rsplit("@", 1)[-1].lower()
+    out = {"from_domain": domain, "from_is_free_mail": domain in FREEMAIL}
+    try:
+        r = get(f"{API}/senders/domains", headers=_headers(), timeout=30)
+        r.raise_for_status()
+        out["brevo_domains"] = [
+            {"domain": d.get("domain_name") or d.get("domain"),
+             "authenticated": d.get("authenticated"),
+             "verified": d.get("verified")}
+            for d in (r.json().get("domains") or [])]
+    except Exception as exc:
+        out["brevo_domains"] = f"could not ask: {_scrub(exc)}"
+    try:
+        r = get(f"{API}/senders", headers=_headers(), timeout=30)
+        r.raise_for_status()
+        out["brevo_senders"] = [
+            {"domain": (x.get("email") or "").rsplit("@", 1)[-1],
+             "active": x.get("active")}
+            for x in (r.json().get("senders") or [])]
+    except Exception as exc:
+        out["brevo_senders"] = f"could not ask: {_scrub(exc)}"
+    return out
+
+
 def report(*, get=httpx.get) -> dict:
     if not config.BREVO_API_KEY:
         return {"error": "BREVO_API_KEY is not set on this site"}
@@ -96,7 +135,7 @@ def report(*, get=httpx.get) -> dict:
         if address in blocked:
             entry["BLOCKED"] = blocked[address]
         accounts[str(uid)] = entry
-    return {"days": DAYS, "blocked_accounts": sorted(
+    return {"sender": sender(get), "days": DAYS, "blocked_accounts": sorted(
                 int(k) for k, v in accounts.items() if "BLOCKED" in v),
             "accounts": accounts}
 

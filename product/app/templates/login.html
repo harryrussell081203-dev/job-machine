@@ -2,10 +2,9 @@
 {% from "_understood.html" import understood %}
 {# The sign-up's look (static/flow.css), so arriving, signing up and
    coming back are one place. #}
-{% set body_class = "flowpage" %}
+{% set body_class = "flowpage focus" %}
 {% set no_consent_bar = true %}
 {% block title %}{% if sent %}Check your email{% else %}Sign in or start{% endif %} &middot; Recruited{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/flow.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div class="flow plain">
 
@@ -21,6 +20,7 @@
 
   {% if code_box %}
   <form method="post" action="/login/code" class="codeform" data-busy="Signing you in&hellip;">
+    <input type="hidden" name="email" value="{{ sent }}">
     <label class="field" for="code">Type the 6-digit code
       <input type="text" id="code" name="code" class="codebox" required autofocus
              inputmode="numeric" autocomplete="one-time-code"
@@ -69,10 +69,28 @@
   </form>
   <p class="falt">New here or coming back, same box either way.</p>
 
+  {# 3 December: a code from any of our emails works on any device - the
+     app on the home screen included - typed with the address it went to. #}
+  <details class="codecard"{% if code_email %} open{% endif %}>
+    <summary><b>Already got a code?</b> Type it here</summary>
+    {% if code_error %}<div class="note bad">{{ code_error }}</div>{% endif %}
+    <form method="post" action="/login/code" data-busy="Signing you in&hellip;">
+      <label class="field" for="code_email">Your email
+        <input type="email" id="code_email" name="email" required
+               autocomplete="email" inputmode="email"
+               value="{{ code_email or '' }}" placeholder="you@example.com"></label>
+      <label class="field" for="code2">The 6-digit code
+        <input type="text" id="code2" name="code" class="codebox" required
+               inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9 ]{6,7}" maxlength="7" placeholder="123 456"></label>
+      <button class="btn" type="submit">Sign in</button>
+    </form>
+  </details>
+
   {% if not error %}
   <ol class="nextcard" style="margin-top:22px">
     <li><b>1</b><span>Coming back? You land on your dashboard, as you left it.</span></li>
-    <li><b>2</b><span>On the app? Type the code here. It works in the app too.</span></li>
+    <li><b>2</b><span>On the app? Type your email and the code. It works on any device.</span></li>
     <li><b>3</b><span>New? The quickest way in is <a href="/start" style="color:#fff">five quick taps</a>.</span></li>
   </ol>
   {% endif %}
@@ -89,17 +107,21 @@
 {% endif %}
 
 </div>
-{% if code_box %}
+{% if code_box or not sent %}
 <script>
 // Typed or pasted with a space, or pasted with the whole sentence: keep the
 // six digits, and send as soon as there are six.
 (function () {
-  var box = document.getElementById("code");
-  if (!box) return;
-  box.addEventListener("input", function () {
-    var d = box.value.replace(/\D/g, "").slice(0, 6);
-    box.value = d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d;
-    if (d.length === 6 && box.form.requestSubmit) box.form.requestSubmit();
+  ["code", "code2"].forEach(function (id) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    box.addEventListener("input", function () {
+      var d = box.value.replace(/\D/g, "").slice(0, 6);
+      box.value = d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d;
+      if (d.length === 6 && box.form.checkValidity() && box.form.requestSubmit) {
+        box.form.requestSubmit();
+      }
+    });
   });
 })();
 </script>

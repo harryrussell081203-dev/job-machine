@@ -200,7 +200,7 @@ class TestPublicPages(AppTestCase):
         """The obvious way to do per-page titles is a Jinja block, and a
         declared block prints its body where it is declared - which puts the
         marketing description as loose text at the top of every screen."""
-        body = self.client.get("/").text.split("<body>", 1)[1]
+        body = self.client.get("/").text.split("<body", 1)[1]
         self.assertNotIn("find the real person hiring, and write them", body)
 
 

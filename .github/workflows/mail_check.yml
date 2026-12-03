@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "mail_report (read only) or mail_unblock"
+        description: "mail_report (read only), mail_unblock, or apology (one email to every account, once)"
         type: choice
-        options: [mail_report, mail_unblock]
+        options: [mail_report, mail_unblock, apology]
         default: mail_report
 
 permissions:

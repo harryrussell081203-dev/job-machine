@@ -43,7 +43,8 @@ class SettingsPage(AppTestCase):
                      "min_salary_annual", "min_rate_hourly", "priorities",
                      "min_score", "search_days", "audience", "work_types",
                      "auto_send", "daily_cap", "hold_step", "follow_up",
-                     "digest"):
+                     "digest", "pay_rule", "level", "work_style", "look_for",
+                     "avoid", "sectors", "exclude_titles"):
             self.assertIn(f'name="{name}"', page, name)
         self.assertGreaterEqual(page.count('type="range"'), 7)
 
@@ -87,10 +88,29 @@ class SettingsPage(AppTestCase):
                          ["technician"])
         self.assertNotEqual(self.main.db.get_send_settings(self.user["id"])["min_score"], 80)
 
-    def test_no_pay_floor_at_all_is_refused(self):
-        r = self.save(min_salary_annual="0", min_rate_hourly="0")
+    def test_no_pay_figure_is_fine_as_a_preference(self):
+        self.assertEqual(self.save(min_salary_annual="0",
+                                   min_rate_hourly="0").status_code, 303)
+
+    def test_no_pay_figure_is_refused_as_a_strict_floor(self):
+        r = self.save(min_salary_annual="0", min_rate_hourly="0",
+                      pay_rule="strict")
         self.assertEqual(r.status_code, 200)
         self.assertIn('class="note bad"', r.text)
+
+    def test_the_optional_shaping_is_saved(self):
+        self.save(level="mid", work_style=["remote", "onsite"],
+                  look_for="training, van", avoid="nights",
+                  sectors="food", exclude_titles="trainee",
+                  pay_rule="strict")
+        p = self.main.db.load_profile(self.user["id"])
+        self.assertEqual(p["level"], "mid")
+        self.assertEqual(p["work_style"], ["remote", "onsite"])
+        self.assertEqual(p["look_for"], ["training", "van"])
+        self.assertEqual(p["avoid"], ["nights"])
+        self.assertEqual(p["sectors"], ["food"])
+        self.assertEqual(p["exclude_titles"], ["trainee"])
+        self.assertEqual(p["pay_rule"], "strict")
 
     def test_automatic_sending_needs_a_mailbox(self):
         r = self.save(auto_send="1")

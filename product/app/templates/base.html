@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Recruited{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+{# Harry's mood board, site-wide (2 December): cream, heavy Inter, colour
+   blocks. Its tokens sit on body.flowpage and win over style.css's. #}
+<link rel="stylesheet" href="/static/flow.css?v={{ asset_version }}">
 {# A page's own stylesheet, after the site's so it wins. Empty by default. #}
 {% block head %}{% endblock %}
 <script src="/static/understood.js?v={{ asset_version }}" defer></script>
@@ -76,7 +79,8 @@
 </head>
 {# body_class: set at the top of a page's own template (outside any block),
    for the few pages with a look of their own. #}
-<body{% if consent_yes %} data-consent="yes"{% endif %}{% if body_class %} class="{{ body_class }}"{% endif %}>
+{% set _body = (body_class or "flowpage") ~ (" has-tabbar" if user else "") %}
+<body{% if consent_yes %} data-consent="yes"{% endif %} class="{{ _body }}">
 
 <header class="bar">
   {# The span is the lighter half of the wordmark. Splitting the name here
@@ -89,7 +93,7 @@
       <a href="/drafts">Drafts</a>
       <a href="/applications">Sent</a>
       <a href="/recruiters">Recruiters</a>
-      <a href="/setup">Set up</a>
+      <a href="/setup" class="keep">Set up</a>
       <a href="/settings">Settings</a>
       {# Permanently findable, which the banner is not: it can be dismissed
          once and never comes back, and on iOS it could not appear at all.
@@ -135,6 +139,24 @@
   {% if error %}<div class="note bad">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
+
+{% if user %}
+{# On a phone, the menu as the mood board drew it: five round buttons in a
+   bar floating at the bottom (flow.css .tabbar). #}
+{% set here = request.url.path %}
+<nav class="tabbar" aria-label="Main">
+  <a href="/dashboard"{% if here in ("/dashboard", "/welcome") %} class="on" aria-current="page"{% endif %}>
+    <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 10 3l7 6v8H3z"/></svg><span>Home</span></a>
+  <a href="/drafts"{% if here.startswith("/drafts") %} class="on" aria-current="page"{% endif %}>
+    <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="m3 6 7 5 7-5"/></svg><span>Drafts</span></a>
+  <a href="/applications"{% if here.startswith("/applications") %} class="on" aria-current="page"{% endif %}>
+    <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3 9 11M17 3l-5 14-3-6-6-3z"/></svg><span>Sent</span></a>
+  <a href="/settings"{% if here.startswith("/settings") %} class="on" aria-current="page"{% endif %}>
+    <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h12M4 14h12"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="12" cy="14" r="2" fill="currentColor"/></svg><span>Settings</span></a>
+  <a href="/account"{% if here.startswith("/account") %} class="on" aria-current="page"{% endif %}>
+    <svg viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3.5 17a6.5 6.5 0 0 1 13 0"/></svg><span>Account</span></a>
+</nav>
+{% endif %}
 
 <footer>
   <p>One email per employer. Never a guessed address. Never a claim you
@@ -390,6 +412,6 @@ if ("serviceWorker" in navigator) {
 {# no_consent_bar: set by a page where the bar would sit on the one button
    that matters (the sign-up steps keep it low, under the thumb). The front
    page asks; nothing is recorded until somebody answers. #}
-{% if not consent_asked and not no_consent_bar %}{% include "_consent.html" %}{% endif %}
+{% if not consent_asked and not no_consent_bar and not user %}{% include "_consent.html" %}{% endif %}
 </body>
 </html>
