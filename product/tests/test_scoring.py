@@ -186,7 +186,7 @@ class TestScoring(unittest.TestCase):
             seen.append(prompt)
             return "[]"
 
-        out = s.score([listing(salary_max=25000)], profile(), spy)
+        out = s.score([listing(salary_max=25000)], profile(pay_rule="strict"), spy)
         self.assertEqual(seen, [], "an AI call was spent on an underpaid listing")
         self.assertEqual(len(out["rejected"]), 1)
         self.assertIn("below your floor", out["rejected"][0].skipped)
@@ -237,3 +237,66 @@ class TestScoring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PayAsAPreference(unittest.TestCase):
+    """2 December: the pay figure is a target unless somebody asks for a
+    strict floor. Nothing is thrown away for pay alone; adverts that do not
+    say are given an estimate by the model."""
+
+    def test_the_default_is_a_preference(self):
+        self.assertEqual(profile().pay_rule, "prefer")
+
+    def test_a_lower_paid_advert_still_reaches_the_model(self):
+        seen = []
+
+        def spy(prompt):
+            seen.append(prompt)
+            return json.dumps([{"listing": 0, "score": 72, "reason": "good fit"}])
+
+        out = s.score([listing(salary_max=25000)], profile(), spy)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(len(out["passed"]), 1)
+
+    def test_the_rubric_asks_for_an_estimate_not_a_cut_off(self):
+        guide = s.score_guide(profile())
+        self.assertIn("ESTIMATE", guide)
+        self.assertIn("38,000", guide)
+        self.assertIn("Never score a job below 40 for pay alone", guide)
+        self.assertNotIn("pays below", guide)
+        self.assertIn("pays below", s.score_guide(profile(pay_rule="strict")))
+
+    def test_the_estimate_is_shown_with_the_reason(self):
+        got = s.parse_scores([{"listing": 0, "score": 80, "reason": "fits",
+                               "pay_estimate": 34500}], 1)
+        self.assertEqual(got[0], (80, "fits (pay est. £34k)"))
+        silly = s.parse_scores([{"listing": 0, "score": 80, "reason": "fits",
+                                 "pay_estimate": 12}], 1)
+        self.assertEqual(silly[0], (80, "fits"))
+
+    def test_no_figure_is_allowed_as_a_preference_but_not_as_a_floor(self):
+        profile(min_salary_annual=0, min_rate_hourly=0, situation="unemployed",
+                current_salary=0)
+        from jobseeker.profile import ProfileError
+        with self.assertRaises(ProfileError):
+            profile(min_salary_annual=0, min_rate_hourly=0, pay_rule="strict",
+                    situation="unemployed", current_salary=0)
+
+    def test_the_optional_shaping_reaches_the_scorer(self):
+        p = profile(level="senior", work_style=["hybrid"],
+                    look_for=["day shifts"], avoid=["night work"],
+                    sectors=["renewables"])
+        block = p.prompt_block()
+        self.assertIn("SENIOR", block)
+        self.assertIn("hybrid", block)
+        self.assertIn("day shifts", block)
+        self.assertIn("night work", block)
+        self.assertIn("renewables", block)
+        self.assertIn("below 40", s.score_guide(p))
+
+    def test_unknown_values_are_refused(self):
+        from jobseeker.profile import ProfileError
+        with self.assertRaises(ProfileError):
+            profile(level="boss")
+        with self.assertRaises(ProfileError):
+            profile(work_style=["moon"])

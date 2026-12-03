@@ -325,6 +325,24 @@ def drop_signup_draft(jti: str) -> None:
         c.execute("DELETE FROM signup_drafts WHERE jti = ?", (jti,))
 
 
+def save_login_code(jti: str, email: str, expires_at: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM login_codes WHERE expires_at < ?", (now(),))
+        c.execute("INSERT INTO login_codes (jti, email, expires_at) "
+                  "VALUES (?, ?, ?) ON CONFLICT (jti) DO NOTHING",
+                  (jti, email.strip().lower(), int(expires_at)))
+
+
+def live_login_codes(email: str) -> list[str]:
+    """Link ids with a code still in date for this address, newest first."""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT jti FROM login_codes WHERE email = ? AND expires_at > ? "
+            "ORDER BY expires_at DESC LIMIT 10",
+            (email.strip().lower(), now())).fetchall()
+    return [r["jti"] for r in rows]
+
+
 def claim_token(jti: str) -> bool:
     """True the first time a token id is seen, False every time after.
 

@@ -66,12 +66,21 @@ body.flowpage {
   }
 }
 
+/* The whole site in this look (2 December): headings in heavy Inter. */
+.flowpage h1, .flowpage h2, .flowpage h3 {
+  font-family: inherit; font-variation-settings: normal;
+  font-weight: 800; letter-spacing: -0.03em;
+}
+.flowpage h1 { font-weight: 900; letter-spacing: -0.04em; line-height: 1.02; }
+.flowpage .panel { box-shadow: none; border: 1.5px solid var(--edge);
+                   border-radius: 24px; }
+
 /* A sign-up is one job: the header keeps the name and loses the menu. */
 .flowpage .bar { border-bottom: 0; }
-.flowpage:not(.app) .bar nav { display: none; }
+.flowpage.focus .bar nav { display: none; }
 .flowpage .brand { font-weight: 800; letter-spacing: -0.04em; }
 
-.flowpage main { max-width: 480px; padding: 6px max(5vw, 18px) 48px; }
+.flowpage.focus main { max-width: 480px; padding: 6px max(5vw, 18px) 48px; }
 
 /* --- a step ------------------------------------------------------------ */
 .flow .fstep { display: flex; flex-direction: column; }
@@ -267,7 +276,7 @@ body.flowpage {
 }
 
 /* --- settings: every rule on one page ---------------------------------- */
-.flowpage.app main { max-width: 620px; }
+.settings { max-width: 620px; margin: 0 auto; }
 .settings h1 { margin-top: 18px; }
 .setgroup { background: var(--field); border: 1.5px solid var(--edge);
             border-radius: 28px; padding: 20px 20px 8px; margin: 0 0 18px; }
@@ -363,3 +372,122 @@ body.flowpage {
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch::after { transition: none; }
 }
+
+
+/* --- the welcome screen: the hook and the proof, as colour blocks ------ */
+.flow h1.hook { font-size: clamp(40px, 12vw, 54px); margin-top: 8px; }
+.block { border-radius: 26px; padding: 18px 18px 16px 20px; margin: 0 0 10px;
+         display: flex; justify-content: space-between; align-items: center;
+         gap: 12px; }
+.block b { display: block; font-weight: 900; font-size: 28px;
+           letter-spacing: -0.035em; line-height: 1.05; }
+.block small { display: block; font-size: 14px; opacity: .9; margin-top: 3px;
+               color: inherit; }
+.block.c1 { background: var(--p); color: #fff; }
+.block.c2 { background: var(--r); color: #fff; }
+.block.c3 { background: var(--m); color: #141414; }
+.block.c4 { background: var(--l); color: #141414; }
+.block.c5 { background: var(--o); color: #141414; }
+.block.tall { align-items: flex-start; }
+.block.tall b { font-size: 20px; margin-bottom: 6px; }
+.block ul { margin: 0; padding-left: 18px; font-size: 15px; line-height: 1.45; }
+.flow .circ.k, .circ.k { background: #fff; border-color: #fff; color: #141414;
+                         width: 40px; height: 40px; border-radius: 50%;
+                         display: grid; place-items: center; flex: none; }
+.circ.k svg { width: 16px; height: 16px; }
+
+/* --- the CV step ------------------------------------------------------ */
+.flow label.cvdrop {
+  position: relative; display: grid; justify-items: center; gap: 4px;
+  margin: 0; padding: 28px 18px; border-radius: 28px; cursor: pointer;
+  background: var(--o); color: #141414; text-align: center;
+}
+.cvdrop b { font-weight: 900; font-size: 24px; letter-spacing: -0.03em;
+            overflow-wrap: anywhere; }
+.cvdrop small { color: inherit; opacity: .85; font-size: 14px; }
+.cvicon { width: 56px; height: 56px; border-radius: 50%; background: #fff;
+          display: grid; place-items: center; margin-bottom: 6px; }
+.cvicon svg { width: 26px; height: 26px; }
+.cvdrop input { position: absolute; inset: 0; opacity: 0; cursor: pointer;
+                width: 100%; height: 100%; }
+.cvdrop:focus-within { outline: 3px solid var(--p); outline-offset: 3px; }
+.cvstate { margin: 12px 0 0; font-size: 15px; color: var(--k2); min-height: 1.4em;
+           max-width: none; }
+.cvstate.bad { color: var(--r); font-weight: 600; }
+.cvresult { margin-top: 12px; }
+.flow input.fromcv { border-color: var(--l); background-image: none; }
+
+/* --- career level: four colour cards, plain radio buttons underneath --- */
+.levels { border: 0; padding: 0; margin: 0 0 6px; display: grid; gap: 8px; min-width: 0; }
+.flow label.lvl { position: relative; display: block; margin: 0; cursor: pointer; }
+.lvl input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%;
+             margin: 0; cursor: pointer; }
+.lvl > span { display: flex; justify-content: space-between; align-items: center;
+              border-radius: 22px; padding: 11px 12px 11px 18px;
+              outline: 3px solid transparent; outline-offset: -3px; }
+.lvl b { display: block; font-weight: 900; font-size: 21px; letter-spacing: -0.02em; }
+.lvl small { display: block; font-size: 13.5px; color: inherit; opacity: .9; }
+.lvl .circ { width: 34px; height: 34px; border-radius: 50%; display: grid;
+             place-items: center; background: #fff; color: #141414; flex: none; }
+.lvl .circ svg { width: 14px; height: 14px; }
+.lvl.c1 > span { background: var(--p); color: #fff; }
+.lvl.c2 > span { background: var(--r); color: #fff; }
+.lvl.c3 > span { background: var(--m); color: #141414; }
+.lvl.c4 > span { background: var(--l); color: #141414; }
+.lvl input:checked + span { outline-color: var(--k); }
+.lvl input:checked + span .circ { background: #141414; color: #fff; }
+.lvl input:focus-visible + span { box-shadow: 0 0 0 3px var(--c), 0 0 0 6px var(--p); }
+
+.minihead { font-size: 14px; font-weight: 700; margin: 16px 0 8px; max-width: none; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair > * { min-width: 0; }
+.miles2 .tick span small { font-size: 12px; font-weight: 500; opacity: .75;
+                           margin-left: 4px; }
+
+/* --- after sign-up: alerts, then "You're in" (/welcome) ----------------- */
+.bell { border-radius: 30px; background: var(--o); height: 200px;
+        display: grid; place-items: center; margin: 4px 0 18px; position: relative; }
+.bell svg { width: 88px; height: 88px; }
+.toast { position: absolute; left: 14px; right: 14px; bottom: 14px; background: #fff;
+         color: #141414; border-radius: 18px; padding: 10px 12px; font-size: 13.5px;
+         line-height: 1.3; display: flex; gap: 10px; align-items: center; }
+.toast i { width: 30px; height: 30px; border-radius: 50%; background: var(--l); flex: none; }
+.todo { margin: 14px 0 0; padding: 0; list-style: none; }
+.todo li { border-top: 1.5px solid var(--edge); }
+.todo a { display: flex; justify-content: space-between; align-items: center;
+          gap: 12px; padding: 13px 2px; text-decoration: none; color: var(--k); }
+.todo a span span { display: block; font-size: 14px; color: var(--k2); }
+.todo .circ { width: 34px; height: 34px; border-radius: 50%; display: grid;
+              place-items: center; background: var(--k); color: var(--c); flex: none; }
+.todo .circ svg { width: 14px; height: 14px; }
+
+/* --- the floating tab bar, signed in, on a phone ------------------------ */
+.tabbar { display: none; }
+@media (max-width: 720px) {
+  .has-tabbar .tabbar {
+    display: flex; justify-content: space-between; gap: 4px;
+    position: fixed; z-index: 30; left: 50%; transform: translateX(-50%);
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    width: min(420px, calc(100% - 28px)); padding: 7px;
+    background: var(--field); border: 1.5px solid var(--edge); border-radius: 36px;
+    box-shadow: 0 6px 24px -12px rgba(0, 0, 0, .35);
+  }
+  .tabbar a { flex: 1; display: grid; justify-items: center; gap: 2px;
+              padding: 6px 0 5px; border-radius: 28px; text-decoration: none;
+              color: var(--k2); font-size: 11px; font-weight: 600; }
+  .tabbar a svg { width: 20px; height: 20px; fill: none; }
+  .tabbar a.on { background: var(--k); color: var(--c); }
+  .has-tabbar main { padding-bottom: 120px; }
+  .has-tabbar footer { padding-bottom: 110px; }
+  /* The tab bar carries the menu on a phone; the header keeps two links. */
+  .has-tabbar .bar nav a:not(.keep) { display: none; }
+}
+
+/* --- "Already got a code?" on the sign-in page ------------------------- */
+.codecard { margin: 18px 0 0; padding: 16px 18px; border-radius: 24px;
+            background: var(--field); border: 1.5px solid var(--edge); }
+.codecard summary { cursor: pointer; font-size: 16px; }
+.codecard[open] summary { margin-bottom: 12px; }
+
+/* The dashboard's figures in the same heavy type. */
+.flowpage .stat b { font-family: inherit; font-weight: 900; letter-spacing: -0.04em; }

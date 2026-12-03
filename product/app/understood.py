@@ -33,7 +33,7 @@ FIELDS = WORK + CONTACT
 # taps; anything else typed into a form is held to a sane range rather than
 # refused, because a wrong radius is a worse search, not a broken one.
 RADIUS = 25
-RADII = (10, 25, 50)
+RADII = (10, 25, 50, 100)
 
 
 def radius(raw) -> int:

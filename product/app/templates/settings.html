@@ -6,7 +6,6 @@
 {# The cookie question would sit on the Save bar. #}
 {% set no_consent_bar = true %}
 {% block title %}Settings &middot; Recruited{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/flow.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div class="flow plain settings">
 
@@ -53,9 +52,9 @@
     {% set year_max = [150000, p.min_salary_annual or 0] | max %}
     {% set hour_max = [60, p.min_rate_hourly or 0] | max %}
     <div class="setrow">
-      <label for="s-year"><b>Lowest yearly pay</b>
-        <span>Salaried jobs that say they pay less are skipped. Jobs that
-          don&rsquo;t say are kept. Slide to the left end for no floor.</span></label>
+      <label for="s-year"><b>Yearly pay you&rsquo;re after</b>
+        <span>Better-paid jobs come first. When an advert doesn&rsquo;t say,
+          the pay is estimated. Slide to the left end for no figure.</span></label>
       <div class="slide">
         <output for="s-year" class="val"></output>
         <input type="range" id="s-year" name="min_salary_annual" min="0" max="{{ year_max }}"
@@ -65,15 +64,72 @@
     </div>
 
     <div class="setrow">
-      <label for="s-hour"><b>Lowest hourly pay</b>
-        <span>The same, for jobs paid by the hour. At least one of the two
-          must be set.</span></label>
+      <label for="s-hour"><b>Hourly pay you&rsquo;re after</b>
+        <span>The same, for jobs paid by the hour.</span></label>
       <div class="slide">
         <output for="s-hour" class="val"></output>
         <input type="range" id="s-hour" name="min_rate_hourly" min="0" max="{{ hour_max }}"
                step="1" value="{{ p.min_rate_hourly or 0 }}" data-fmt="hour">
         <div class="ends"><span>No floor</span><span>&pound;{{ hour_max }}</span></div>
       </div>
+    </div>
+
+    <label class="switchrow">
+      <input type="checkbox" name="pay_rule" value="strict"{% if p.pay_rule == "strict" %} checked{% endif %}>
+      <span class="switch" aria-hidden="true"></span>
+      <span><b>Hide jobs that say they pay less</b>
+        <span>Off (recommended): lower-paid jobs still come, further down.
+          On: an advert that states less than your figure is skipped unread.
+          Needs a figure above.</span></span>
+    </label>
+
+    <fieldset class="setrow">
+      <legend><b>Career level</b> <small>(optional)</small>
+        <span>Jobs pitched well below or above it score lower.</span></legend>
+      <div class="pills ticks">
+        {% for value, title in [("", "Any"), ("entry", "Entry, 0 to 2 years"), ("mid", "Mid, 3 to 5"),
+                                ("senior", "Senior, 6 to 10"), ("lead", "Lead, 10+")] %}
+          <label class="tick"><input type="radio" name="level" value="{{ value }}"
+            {% if (p.level or "") == value %} checked{% endif %}><span>{{ title }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="setrow">
+      <legend><b>How you like to work</b> <small>(optional)</small>
+        <span>Adverts offering it score higher; ones plainly the other way, lower.</span></legend>
+      <div class="pills ticks">
+        {% for value, title in [("remote", "Remote"), ("hybrid", "Hybrid"), ("onsite", "On-site")] %}
+          <label class="tick"><input type="checkbox" name="work_style" value="{{ value }}"
+            {% if value in (p.work_style or []) %} checked{% endif %}><span>{{ title }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <div class="setrow">
+      <label for="s-look"><b>Things you&rsquo;d like</b> <small>(optional)</small>
+        <span>A bonus when an advert mentions them. Commas between them.</span></label>
+      <input type="text" id="s-look" name="look_for" value="{{ (p.look_for or []) | join(', ') }}"
+             placeholder="e.g. day shifts, company van, training">
+    </div>
+    <div class="setrow">
+      <label for="s-avoid"><b>Things to avoid</b> <small>(optional)</small>
+        <span>An advert that is mainly one of these scores too low to get a letter.</span></label>
+      <input type="text" id="s-avoid" name="avoid" value="{{ (p.avoid or []) | join(', ') }}"
+             placeholder="e.g. night shifts, door-to-door sales">
+    </div>
+    <div class="setrow">
+      <label for="s-sectors"><b>Industries you like</b> <small>(optional)</small>
+        <span>A bonus, never a requirement.</span></label>
+      <input type="text" id="s-sectors" name="sectors" value="{{ (p.sectors or []) | join(', ') }}"
+             placeholder="e.g. renewables, food, construction">
+    </div>
+    <div class="setrow">
+      <label for="s-exclude"><b>Never show jobs titled</b> <small>(optional)</small>
+        <span>The one hard filter here: a job whose title has any of these
+          words is dropped before it is read. Commas between them.</span></label>
+      <input type="text" id="s-exclude" name="exclude_titles" value="{{ (p.exclude_titles or []) | join(', ') }}"
+             placeholder="e.g. trainee, apprentice">
     </div>
 
     <fieldset class="setrow">

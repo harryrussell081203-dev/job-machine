@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{# The last two screens of Harry's mood board, after the account exists:
+   alerts (a phone can only be subscribed for an account), then "You're in",
+   and what is still worth filling in. Without JavaScript, or on a browser
+   that cannot take alerts, it opens straight on "You're in". #}
+{% set no_consent_bar = true %}
+{% block title %}You're in &middot; Recruited{% endblock %}
+{% block content %}
+{% set arrow_svg %}<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6"/></svg>{% endset %}
+{% set first = (profile.name or "").split(" ")[0] %}
+<div class="flow plain welcomepage">
+
+  <section id="alerts" hidden>
+    <div class="prog" aria-hidden="true">{% for i in range(8) %}<i{% if i < 7 %} class="on"{% endif %}></i>{% endfor %}</div>
+    <h1>Never miss a reply</h1>
+    <p class="sub">We ping you the moment an employer writes back.</p>
+    <div class="bell">
+      <svg viewBox="0 0 64 64" fill="#141414" aria-hidden="true"><path d="M32 6a4 4 0 0 1 4 4v2.2A16 16 0 0 1 48 28v10l5 7H11l5-7V28a16 16 0 0 1 12-15.8V10a4 4 0 0 1 4-4z"/><path d="M25 50h14a7 7 0 0 1-14 0z"/></svg>
+      <div class="toast"><i></i><span><b>An employer replied</b><br>&ldquo;Can you come in Thursday?&rdquo;</span></div>
+    </div>
+    <button type="button" class="btn" id="alertson">Turn on alerts</button>
+    <p class="falt"><button type="button" class="linkish" id="alertsno">Maybe later</button></p>
+    <p class="cvstate" id="alertstate" aria-live="polite"></p>
+  </section>
+
+  <section id="youarein">
+    <div class="prog" aria-hidden="true">{% for i in range(8) %}<i class="on"></i>{% endfor %}</div>
+    <h1 class="hook">You&rsquo;re in{% if first %}, {{ first }}{% endif %}. We&rsquo;re on it.</h1>
+    <ol class="nextcard">
+      <li><b>1</b><span>Today: it looks for {{ (profile.target_roles or ["your"])[:2] | join(" and ") }} jobs{% if profile.locations %} around {{ profile.locations[0] }}{% endif %}.</span></li>
+      <li><b>2</b><span>Weekdays: it writes to the person hiring, from your own email once it&rsquo;s connected.</span></li>
+      <li><b>3</b><span>Then: replies land in your inbox.</span></li>
+    </ol>
+    <a class="block c3" href="/dashboard" style="margin-top:10px;text-decoration:none">
+      <div><b>See your matches</b><small>Letters appear here as they&rsquo;re written</small></div>
+      <span class="circ k" style="background:#141414;color:#fff">{{ arrow_svg }}</span></a>
+
+    {% if todo %}
+      <h2 style="margin:26px 0 2px;font-size:24px">Still to fill in</h2>
+      <p class="sub" style="margin:0">{{ todo | length }} thing{{ '' if todo | length == 1 else 's' }}. The search is already running; these make the letters better.</p>
+      <ul class="todo">
+        {% for what, why, where in todo %}
+          <li><a href="{{ where }}"><span><b>{{ what }}</b><span>{{ why }}</span></span>
+            <i class="circ" aria-hidden="true">{{ arrow_svg }}</i></a></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="sub" style="margin-top:18px">Nothing left to fill in. Everything it needs is there.</p>
+    {% endif %}
+
+    <a class="btn" href="/dashboard" style="margin-top:22px">See my matches</a>
+  </section>
+</div>
+
+{% if push_key %}
+<script>
+// Alerts first, where this browser can take them; "You're in" after either
+// answer. Subscribing is the dashboard's own code path (/push/subscribe).
+(function () {
+  var alerts = document.getElementById("alerts");
+  var done = document.getElementById("youarein");
+  if (!alerts || !("serviceWorker" in navigator) || !("PushManager" in window)
+      || !("Notification" in window) || Notification.permission !== "default") return;
+  alerts.hidden = false; done.hidden = true;
+  var state = document.getElementById("alertstate");
+  function finish() { alerts.hidden = true; done.hidden = false; window.scrollTo(0, 0); }
+  function bytes(b64) {
+    var pad = "=".repeat((4 - b64.length % 4) % 4);
+    var raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  document.getElementById("alertsno").addEventListener("click", finish);
+  document.getElementById("alertson").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    Notification.requestPermission().then(function (answer) {
+      if (answer !== "granted") return finish();
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.subscribe({ userVisibleOnly: true,
+                                           applicationServerKey: bytes("{{ push_key }}") });
+      }).then(function (sub) {
+        return fetch("/push/subscribe", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub.toJSON()) });
+      }).then(finish);
+    }).catch(function () {
+      state.textContent = "Couldn't switch them on here. You can later, from the dashboard.";
+      btn.disabled = false;
+      setTimeout(finish, 2200);
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

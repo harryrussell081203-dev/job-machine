@@ -879,7 +879,7 @@ def login_submit(request: Request, email: str = Form("")):
 
     try:
         auth.send_login_email(address, auth.make_login_link(address, link_id),
-                              code=auth.login_code(address, link_id))
+                              code=auth.issue_code(address, link_id))
     except Exception:
         # The user is told nothing useful on purpose, but the operator has to
         # be able to tell a rejected password from a blocked port. Without
@@ -920,9 +920,40 @@ LOGIN_CODE_PER_IP = (30, 3600)
 
 
 @app.post("/login/code", response_class=HTMLResponse)
-def login_code_submit(request: Request, code: str = Form("")):
-    """The six digits from the email, typed where they were asked for."""
+def login_code_submit(request: Request, code: str = Form(""),
+                      email: str = Form("")):
+    """The six digits from the email: typed in the window that asked, or
+    with the email address on any device (the app, another phone)."""
     pending = auth.read_code_cookie(request.cookies.get(auth.CODE_COOKIE))
+    typed_email = email.strip().lower()
+    if typed_email and auth.valid_email(typed_email) and (
+            not pending or pending[0] != typed_email):
+        pending = None
+        tries, window = LOGIN_CODE_TRIES
+        ip_tries, ip_window = LOGIN_CODE_PER_IP
+        # Per address as well as per machine: six digits are only safe
+        # behind a small number of guesses.
+        allowed = ratelimit.hit(f"code:email:{typed_email}", limit=tries,
+                                window=window)
+        allowed &= ratelimit.hit(f"code:ip:{ratelimit.client_ip(request)}",
+                                 limit=ip_tries, window=ip_window)
+        if not allowed:
+            return render(request, "login.html", spots_left=db.free_spots_left(),
+                          error="Too many wrong codes. Put your email in "
+                                "again and we will send a new one.")
+        found = auth.find_code(typed_email, code)
+        if not found:
+            views.outcome("login:code:wrong",
+                          user_agent=request.headers.get("user-agent", ""))
+            return render(request, "login.html", spots_left=db.free_spots_left(),
+                          code_email=typed_email,
+                          code_error="That code is not right, or it has run "
+                                     "out. Check the newest email from "
+                                     "Recruited, or send a new one below.")
+        pending = (typed_email, found)
+        verified = True
+    else:
+        verified = False
     if not pending:
         user = current_user(request)
         if user:
@@ -931,16 +962,17 @@ def login_code_submit(request: Request, code: str = Form("")):
                       error="That code has run out (they last fifteen "
                             "minutes). Put your email in again for a new one.")
     email, link_id = pending
-    tries, window = LOGIN_CODE_TRIES
-    ip_tries, ip_window = LOGIN_CODE_PER_IP
-    allowed = ratelimit.hit(f"code:{link_id}", limit=tries, window=window)
-    allowed &= ratelimit.hit(f"code:ip:{ratelimit.client_ip(request)}",
-                             limit=ip_tries, window=ip_window)
-    if not allowed:
-        return render(request, "login.html", spots_left=db.free_spots_left(),
-                      error="Too many wrong codes. Put your email in again "
-                            "and we will send a new one.")
-    if not auth.check_code(email, link_id, code):
+    if not verified:
+        tries, window = LOGIN_CODE_TRIES
+        ip_tries, ip_window = LOGIN_CODE_PER_IP
+        allowed = ratelimit.hit(f"code:{link_id}", limit=tries, window=window)
+        allowed &= ratelimit.hit(f"code:ip:{ratelimit.client_ip(request)}",
+                                 limit=ip_tries, window=ip_window)
+        if not allowed:
+            return render(request, "login.html", spots_left=db.free_spots_left(),
+                          error="Too many wrong codes. Put your email in again "
+                                "and we will send a new one.")
+    if not verified and not auth.check_code(email, link_id, code):
         views.outcome("login:code:wrong",
                       user_agent=request.headers.get("user-agent", ""))
         return render(request, "login.html", sent=email, code_box=True,
@@ -1080,17 +1112,50 @@ START_READ_PER_IP = (10, 3600)
 START_READ_ALL = (400, 86400)
 
 
+# What the sign-up carries beyond the six things the machine needs: what a
+# CV said (history, qualifications), and the optional ways to shape the
+# search. All optional; all checked again by the Profile.
+START_EXTRAS = ("level", "pay_rule", "look_for", "avoid", "sectors",
+                "audience", "cv_history", "cv_quals")
+
+
 def _start_answers(form) -> dict:
     answers = {k: (form.get(k) or "").strip()[:200] for k in understood.FIELDS}
     answers["radius"] = str(understood.radius(form.get("radius")))
+    for k in START_EXTRAS:
+        cap = 4000 if k.startswith("cv_") else 400
+        answers[k] = (form.get(k) or "").strip()[:cap]
+    getlist = getattr(form, "getlist", None)
+    for k in ("work_style", "work_types"):
+        values = getlist(k) if getlist else str(form.get(k) or "").split(",")
+        answers[k] = ",".join(v.strip() for v in values if v and v.strip())[:100]
     return answers
 
 
-# The sign-up is five short screens, one question each (2 December). Which
-# screen a refused answer is on, so the page reopens where the fix is rather
-# than on screen one with the problem four taps away.
-START_STEP_FOR = {"role": 1, "way-not-job": 1, "place": 2, "last-job": 3,
-                  "pay": 4}
+def _cv_rows(raw: str, key: str) -> list:
+    """History or qualifications that a CV reading put in the form, through
+    the same whitelist the reading itself went through."""
+    import json as _json
+    try:
+        data = _json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return cvlib.parse_suggestion(_json.dumps({key: data})).get(key, [])
+
+
+# The sign-up is a welcome screen and seven short steps (2 December, Harry's
+# mood board). Which step a refused answer is on, so the page reopens where
+# the fix is rather than at the start with the problem screens away.
+START_STEP_FOR = {"role": 4, "way-not-job": 4, "last-job": 5, "place": 6,
+                  "pay": 7}
+START_STEP_CONTACT = 3
+
+
+def _level_for(years: int) -> str:
+    if years <= 0:
+        return ""
+    return ("entry" if years <= 2 else "mid" if years <= 5
+            else "senior" if years <= 10 else "lead")
 
 
 def _start_page(request: Request, *, stage: str = "steps",
@@ -1104,7 +1169,7 @@ def _start_page(request: Request, *, stage: str = "steps",
                   playback=understood.playback(answers),
                   missing=understood.missing(answers, understood.WORK),
                   spots_left=db.free_spots_left(),
-                  radii=understood.RADII,
+                  radii=understood.RADII, levels=START_LEVELS,
                   radius=understood.radius(answers.get("radius")),
                   campaign=pulse.campaign_of(request), **extra)
 
@@ -1123,6 +1188,98 @@ def start(request: Request, describe: str = ""):
     if user:
         return RedirectResponse(_landing_for(user), status_code=303)
     return _start_page(request, stage="describe" if describe else "steps")
+
+
+START_LEVELS = (("entry", "Entry", "0 to 2 years"),
+                ("mid", "Mid", "3 to 5 years"),
+                ("senior", "Senior", "6 to 10 years"),
+                ("lead", "Lead", "10+ years, runs a team"))
+
+# What the sign-up says it filled in from a CV, and what it could not.
+_CV_LABELS = (("name", "Your name"), ("email", "Your email"),
+              ("phone", "Your phone number"), ("location", "Your town"),
+              ("target_roles", "Jobs to look for"),
+              ("last_job", "Your last job"), ("history", "Your work history"),
+              ("qualifications", "Qualifications and tickets"),
+              ("level", "Career level"))
+
+
+async def _read_upload(upload) -> bytes:
+    blob = b""
+    while len(blob) <= cvlib.MAX_BYTES:
+        chunk = await upload.read(64 * 1024)
+        if not chunk:
+            break
+        blob += chunk
+    return blob
+
+
+@app.post("/start/cv")
+async def start_cv(request: Request):
+    """Read a CV before there is an account, and say what it filled in.
+
+    The CV is the first thing the sign-up offers (2 December): most people
+    have one, and it answers nearly everything the steps ask. Nothing is
+    stored here - the file goes again with the finished form and is kept
+    with the account then. Same limits as the written sentence: ten an hour
+    from one address, four hundred a day in all.
+    """
+    form = await request.form()
+    upload = form.get("cv")
+    if upload is None or not getattr(upload, "filename", ""):
+        return JSONResponse({"error": "No file was chosen."}, status_code=400)
+    blob = await _read_upload(upload)
+    try:
+        cvlib.check(upload.filename, blob)
+    except cvlib.CVError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    text = cvlib.extract_text(upload.filename, blob)
+
+    read = {}
+    limit, window = START_READ_PER_IP
+    every, day = START_READ_ALL
+    allowed = ratelimit.hit(f"start:ip:{ratelimit.client_ip(request)}",
+                            limit=limit, window=window)
+    allowed = allowed and ratelimit.hit("start:all", limit=every, window=day)
+    if text and allowed:
+        try:
+            from .ai import gemini_now
+            read = cvlib.suggest_profile(text, gemini_now)
+        except Exception as exc:
+            log.info("start cv: %s", exc)
+    views.outcome("start:cv:" + ("read" if read else "unread"),
+                  user_agent=request.headers.get("user-agent", ""))
+
+    history = read.get("history") or []
+    places = [p for p in _items(read.get("location", "")) if not _not_a_place(p)]
+    fields = {
+        "name": read.get("name", ""), "email": read.get("email", ""),
+        "phone": read.get("phone", ""),
+        "location": places[0] if places else "",
+        "target_roles": ", ".join((read.get("target_roles") or [])[:3]),
+        "last_title": history[0]["title"] if history else "",
+        "last_org": history[0]["org"] if history else "",
+        "level": _level_for(int(read.get("years") or 0)),
+    }
+    have = {k for k, v in fields.items() if v}
+    if fields["last_title"] and fields["last_org"]:
+        have.add("last_job")
+    if len(history) > 1:
+        have.add("history")
+    if read.get("qualifications"):
+        have.add("qualifications")
+    filled = [label for key, label in _CV_LABELS if key in have]
+    left = [label for key, label in _CV_LABELS
+            if key in ("name", "email", "phone", "location", "target_roles",
+                       "last_job") and key not in have]
+    # A CV never says what somebody wants to earn, or how far they'll go.
+    left += ["The pay you're after", "How far you'll travel"]
+    return JSONResponse({
+        "read": bool(read), "fields": fields,
+        "roles": (read.get("target_roles") or [])[:6],
+        "history": history, "qualifications": read.get("qualifications") or [],
+        "filled": filled, "left": left,
+    })
 
 
 @app.post("/start/read", response_class=HTMLResponse)
@@ -1321,9 +1478,21 @@ async def start_submit(request: Request):
     answers = _start_answers(form)
     email = (form.get("email") or "").strip()
     about = (form.get("about") or "").strip()
-    # Back to the screens the answers came from: the five steps, or the
+    # Back to the screens the answers came from: the steps, or the
     # questions after a written sentence.
     stage = "steps" if form.get("flow") == "steps" else "check"
+    # The CV, if one was chosen on the first step. Kept with the account once
+    # there is one; a file the checks refuse is simply not kept.
+    cv_file = None
+    upload = form.get("cv")
+    if upload is not None and getattr(upload, "filename", ""):
+        blob = await _read_upload(upload)
+        try:
+            cvlib.check(upload.filename, blob)
+            cv_file = (upload.filename, upload.content_type or
+                       "application/octet-stream", blob)
+        except cvlib.CVError:
+            cv_file = None
 
     def again(error: str):
         # Which kind of answer was refused, never the answer: the most
@@ -1333,7 +1502,7 @@ async def start_submit(request: Request):
                       user_agent=request.headers.get("user-agent", ""))
         return _start_page(request, stage=stage, answers=answers,
                            about=about, email=email, error=error,
-                           open_step=START_STEP_FOR.get(kind, 5))
+                           open_step=START_STEP_FOR.get(kind, START_STEP_CONTACT))
 
     # "remote" typed as the job: ask again, with real titles to tap, rather
     # than start a search that can never find anything. See work_words.py.
@@ -1346,7 +1515,12 @@ async def start_submit(request: Request):
                       user_agent=request.headers.get("user-agent", ""))
         return _start_page(request, stage=stage, answers=answers,
                            about=about, email=email, error=asked_how,
-                           suggest=suggest, open_step=1)
+                           suggest=suggest, open_step=START_STEP_FOR["role"])
+    # Pay is optional now (a target, not a cut-off), but something typed
+    # that does not read as a number is asked again rather than dropped.
+    if answers.get("min_pay") and _pay(answers["min_pay"]) == (0, 0):
+        return again("That pay doesn't read as a number: type a salary like "
+                     "24000, or an hourly rate like 12.50. Or leave it empty.")
     try:
         Profile.from_dict(_quick_profile(answers))
     except ProfileError as exc:
@@ -1364,7 +1538,7 @@ async def start_submit(request: Request):
             if came:
                 views.outcome(f"from:{came}:joined",
                               user_agent=request.headers.get("user-agent", ""))
-            return _start_new_account(request, address, answers)
+            return _start_new_account(request, address, answers, cv_file)
 
     # An existing account (or a machine that has made plenty today): the
     # answers wait for the link, exactly as before.
@@ -1375,11 +1549,16 @@ async def start_submit(request: Request):
     allowed &= ratelimit.hit(f"login:ip:{ip}", limit=ip_limit, window=ip_window)
     link_id = auth.new_link_id()
     if allowed:
+        if cv_file:
+            # Waits with the answers for the code or the link, as they do.
+            import base64
+            answers["cv_file"] = {"name": cv_file[0], "type": cv_file[1],
+                                  "b64": base64.b64encode(cv_file[2]).decode()}
         db.save_signup_draft(link_id, address, answers)
         try:
             auth.send_login_email(address, auth.make_login_link(address, link_id),
                                   waiting=understood.for_email(answers),
-                                  code=auth.login_code(address, link_id))
+                                  code=auth.issue_code(address, link_id))
         except Exception:
             log.exception("start: sign-in email could not be sent")
             return again("Something went wrong sending your link. It is our "
@@ -1394,18 +1573,26 @@ async def start_submit(request: Request):
     return response
 
 
-def _start_new_account(request: Request, address: str, answers: dict):
+def _start_new_account(request: Request, address: str, answers: dict,
+                       cv_file=None):
     """Make the account, save the answers, start looking, sign them in."""
     user = db.get_or_create_user(address)
     db.mark_unconfirmed(user["id"])
     _new_account(request, user)
     user = db.get_user(user["id"])
+    if cv_file:
+        _keep_cv(user["id"], *cv_file)
     _save_start(user, answers)
     views.outcome("start:in", user_agent=request.headers.get("user-agent", ""))
     journey.record_request(request, "signed_up", "instant")
     try:
-        auth.send_confirm_email(address, auth.make_login_link(address, long=True),
-                                waiting=understood.for_email(answers))
+        # Every sign-up gets a code (3 December), good for a day, for signing
+        # in on the app or another device.
+        confirm_id = auth.new_link_id()
+        auth.send_confirm_email(
+            address, auth.make_login_link(address, confirm_id, long=True),
+            waiting=understood.for_email(answers),
+            code=auth.issue_code(address, confirm_id, ttl=auth.CONFIRM_LINK_MAX_AGE))
     except Exception:
         # Confirming is for later. Nothing about it may stand between a new
         # person and the search they just started.
@@ -1413,12 +1600,21 @@ def _start_new_account(request: Request, address: str, answers: dict):
     # The anchor is not decoration. The form posts to /start#starterror, and
     # a browser carries that fragment through a redirect that names none, so
     # people arrived at /dashboard?welcome=1#starterror.
-    response = RedirectResponse("/dashboard?welcome=1#welcome", status_code=303)
+    response = RedirectResponse("/welcome", status_code=303)
     response.set_cookie(
         SESSION_COOKIE, auth.make_session(user["id"], db.session_epoch(user)),
         max_age=config.SESSION_MAX_AGE, httponly=True, samesite="lax",
         secure=not config.DEV)
     return response
+
+
+def _keep_cv(user_id: int, filename: str, content_type: str, blob: bytes) -> None:
+    try:
+        db.save_cv(user_id, filename=filename, content_type=content_type,
+                   blob=blob, extracted=cvlib.extract_text(filename, blob))
+        funnel.reached(user_id, "cv_uploaded")
+    except Exception:
+        log.exception("start: the CV could not be kept")
 
 
 def _save_start(user, answers: dict) -> bool:
@@ -1428,7 +1624,24 @@ def _save_start(user, answers: dict) -> bool:
         Profile.from_dict(data)
     except ProfileError:
         return False
+    waiting_cv = answers.get("cv_file")
+    if isinstance(waiting_cv, dict) and waiting_cv.get("b64"):
+        import base64
+        try:
+            _keep_cv(user["id"], str(waiting_cv.get("name") or "cv.pdf"),
+                     str(waiting_cv.get("type") or "application/octet-stream"),
+                     base64.b64decode(waiting_cv["b64"]))
+        except Exception:
+            log.exception("start: the waiting CV could not be kept")
     db.save_profile(user["id"], data)
+    # Who to write to and what kind of work, when the sign-up was asked.
+    rules = {}
+    if answers.get("audience") in db.AUDIENCES:
+        rules["audience"] = answers["audience"]
+    if answers.get("work_types"):
+        rules["work_types"] = db.clean_work_types(answers["work_types"])
+    if rules:
+        db.save_send_settings(user["id"], **rules)
     funnel.reached(user["id"], "onboarded", detail="start")
     if db.is_paid(db.get_user_by_email(user["email"]) or user):
         _start_run(user["id"])
@@ -1516,6 +1729,56 @@ def dashboard(request: Request):
                   referral=referrals.card(user["id"]),
                   welcome=request.query_params.get("welcome") == "1",
                   unconfirmed=db.email_unconfirmed(user))
+
+
+def _still_to_do(user, profile: dict) -> list[tuple[str, str, str]]:
+    """What is left after sign-up, most useful first: (what, why, where)."""
+    uid = user["id"]
+    todo = []
+    if not db.get_mail_account(uid):
+        todo.append(("Connect your email",
+                     "Letters go from your own address and replies come "
+                     "straight back. Until then they wait in Drafts.",
+                     "/setup/mail"))
+    if not db.cv_summary(uid):
+        todo.append(("Upload your CV", "It goes with every letter, and fills "
+                     "in your history for you.", "/setup"))
+    if not profile.get("qualifications"):
+        todo.append(("Add your tickets and qualifications",
+                     "Letters only mention what is listed.", "/profile"))
+    if not any((h.get("detail") or "").strip()
+               for h in profile.get("history") or []):
+        todo.append(("Add a line about your last job",
+                     "A number or a machine you used makes a letter stand out.",
+                     "/profile"))
+    if not db.user_blocks(uid):
+        todo.append(("Say who never to write to",
+                     "Your current employer, for one.", "/setup#never"))
+    if not any(profile.get(k) for k in ("level", "work_style", "look_for",
+                                        "avoid", "sectors")):
+        todo.append(("Fine-tune your search (optional)",
+                     "Career level, remote or on-site, what to look for and "
+                     "what to avoid.", "/settings"))
+    return todo
+
+
+@app.get("/welcome", response_class=HTMLResponse)
+def welcome(request: Request):
+    """Straight after sign-up: alerts, then "You're in", then what is left.
+
+    The last two screens of the sign-up in Harry's mood board. Alerts are
+    asked for here rather than on the form because a phone can only be
+    subscribed for an account that exists.
+    """
+    user, blocked = _gate(request)
+    if blocked:
+        return blocked
+    profile = db.load_profile(user["id"])
+    if not profile:
+        return RedirectResponse("/setup", status_code=303)
+    return render(request, "welcome.html", user=user, profile=profile,
+                  todo=_still_to_do(user, profile),
+                  push_key=push.public_key() if push.available() else "")
 
 
 @app.post("/push/subscribe")
@@ -2787,7 +3050,25 @@ def _quick_profile(form) -> dict:
     # "electrician, part time": search for the electrician, not for "part
     # time". A contract asked for this way is still a contract asked for.
     roles, ways = work_words.split(_items(s("target_roles")))
+    # What a CV said, when there was one: the whole history, the typed last
+    # job first if it is not already there, and the tickets it says they hold.
+    history = _cv_rows(s("cv_history"), "history")
+    if title and org and not any(h["title"].lower() == title.lower()
+                                 and h["org"].lower() == org.lower()
+                                 for h in history):
+        history.insert(0, {"title": title, "org": org, "detail": ""})
+    history = history[:5]
+    styles = [w for w in s("work_style").split(",") if w in ("remote", "hybrid", "onsite")]
+    level = s("level") if s("level") in ("entry", "mid", "senior", "lead") else ""
+
+    def short(name):
+        return [v[:80] for v in _items(s(name))][:10]
     return {
+        "pay_rule": "strict" if s("pay_rule") == "strict" else "prefer",
+        "level": level, "work_style": styles,
+        "look_for": short("look_for"), "avoid": short("avoid"),
+        "sectors": short("sectors"),
+        "qualifications": [q for q in _cv_rows(s("cv_quals"), "qualifications")][:12],
         "name": s("name"), "location": location, "phone": s("phone"),
         "email": "",
         # The audience is people out of work, and "employed" would demand a
@@ -2798,9 +3079,8 @@ def _quick_profile(form) -> dict:
         "min_salary_annual": annual, "min_rate_hourly": hourly,
         "priorities": [], "wants_travel": False,
         "wants_contract": "contract" in ways,
-        "history": ([{"title": title, "org": org, "detail": ""}]
-                    if title and org else []),
-        "qualifications": [], "never_claim": [],
+        "history": history,
+        "never_claim": [],
         "locations": [location] if location else [],
         "radius_miles": understood.radius(s("radius")),
         "target_roles": roles,
@@ -2828,6 +3108,12 @@ async def quick_start(request: Request):
         # never a weaker one - just a shorter way to fill in the same thing.
         if asked_how:
             raise ProfileError(asked_how)
+        if (form.get("min_pay") or "").strip() and _pay(form.get("min_pay")) == (0, 0):
+            # Optional now, but something typed that is not a number is
+            # asked again rather than quietly dropped.
+            raise ProfileError("The least you would work for doesn't read as "
+                               "a number: type a salary like 24000, or an "
+                               "hourly rate like 12.50.")
         Profile.from_dict(data)
     except ProfileError as exc:
         quick, suggest = dict(form), []
@@ -3215,7 +3501,17 @@ async def settings_save(request: Request):
         roles, ways = work_words.split(_items(form.get("target_roles") or ""))
         known = {k for k, _, _ in PRIORITY_WORDS}
         priorities = [p for p in form.getlist("priorities") if p in known]
+        def words(name):
+            return [v[:80] for v in _items(form.get(name) or "")][:10]
+        level = form.get("level") or ""
         updated.update({
+            "pay_rule": "strict" if form.get("pay_rule") == "strict" else "prefer",
+            "level": level if level in ("entry", "mid", "senior", "lead") else "",
+            "work_style": [w for w in form.getlist("work_style")
+                           if w in ("remote", "hybrid", "onsite")],
+            "look_for": words("look_for"), "avoid": words("avoid"),
+            "sectors": words("sectors"),
+            "exclude_titles": words("exclude_titles"),
             "target_roles": roles,
             "locations": _items(form.get("locations") or ""),
             "radius_miles": understood.radius(form.get("radius_miles")),

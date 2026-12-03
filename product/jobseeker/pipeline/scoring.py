@@ -13,7 +13,9 @@ technician correctly without either of them editing a prompt.
 Two guards sit in front of the AI, because an AI call costs money and quota:
 
   - a deterministic pay floor, which rejects only listings that STATE their
-    pay and state it too low
+    pay and state it too low - and only for somebody who asked for a strict
+    floor (pay_rule "strict"); otherwise pay is weighed, and estimated where
+    the advert is silent, by the model
   - batching, so one call covers a dozen listings rather than one
 
 The AI itself is injected as a callable. That keeps the network out of the
@@ -73,6 +75,11 @@ def stated_pay(listing) -> tuple[float | None, str | None]:
     if amount <= 2000:
         return amount, "day"
     return amount, "year"
+
+
+def strict(profile) -> bool:
+    """The pay figure as a cut-off (the old way) rather than a target."""
+    return getattr(profile, "pay_rule", "prefer") == "strict"
 
 
 def pays_enough(listing, profile) -> bool:
@@ -150,9 +157,39 @@ def score_guide(profile) -> str:
         floor.append(f"GBP {profile.min_salary_annual:,} a year")
     if profile.min_rate_hourly:
         floor.append(f"GBP {profile.min_rate_hourly} an hour")
-    lines.append(
-        "<40  pays below " + (" or ".join(floor) if floor else "their floor")
-        + " however well the trade fits, or is the wrong field entirely.")
+    if strict(profile):
+        lines.append(
+            "<40  pays below " + (" or ".join(floor) if floor else "their floor")
+            + " however well the trade fits, or is the wrong field entirely.")
+    else:
+        # Pay as a preference (2 December): a good job a little under the
+        # figure is still worth a letter, and most adverts never say.
+        target = (" or ".join(floor) + " (a target, not a cut-off)") if floor \
+            else "no figure given: judge against the usual rate for this work"
+        lines.append(
+            f"PAY. Their target: {target}. If the advert states pay, compare "
+            "it. If it does not, ESTIMATE what this job usually pays in that "
+            "area from the title, seniority, sector and location, and return "
+            "it as pay_estimate (GBP a year). Clearly better paid: add up to "
+            "10. About the same: no change. Clearly below: take off 10 to 25. "
+            "Never score a job below 40 for pay alone.")
+        lines.append("<40  the wrong field entirely, or work they said they "
+                     "do not want.")
+
+    if profile.level:
+        lines.append(
+            "Their career level is given above. A job pitched well below it "
+            "(trainee, apprentice) or well above it (director) loses 10 to 20.")
+    if profile.work_style:
+        lines.append(
+            "They said how they want to work (remote, hybrid or on-site). An "
+            "advert offering that: add 5. One plainly the other way: take off 10.")
+    if profile.look_for or profile.sectors:
+        lines.append("Things they would like, and industries they prefer, are "
+                     "a bonus of up to 10, never a requirement.")
+    if profile.avoid:
+        lines.append("An advert that is mainly something they said they do "
+                     "not want scores below 40.")
 
     # Their own patch is neutral, not a bonus. They already live there; a
     # local job is not better for being local, and rewarding it quietly
@@ -186,7 +223,8 @@ def build_prompt(batch, profile) -> str:
     return (
         f"Screen these {len(batch)} job listings for the candidate. Respond "
         "ONLY with a JSON array, one object per listing, in the same order: "
-        '[{"listing": <index>, "score": <0-100>, "reason": "<one short sentence>"}]\n\n'
+        '[{"listing": <index>, "score": <0-100>, "reason": "<one short sentence>", '
+        '"pay_estimate": <GBP a year, 0 if not needed>}]\n\n'
         f"CANDIDATE:\n{profile.prompt_block()}\n\n"
         f"SCORE GUIDE.\n{score_guide(profile)}\n\n"
         f"{listings}")
@@ -222,7 +260,16 @@ def parse_scores(raw, batch_size: int) -> dict:
         except (TypeError, ValueError):
             continue
         if 0 <= index < batch_size:
-            out[index] = (score, str(entry.get("reason", ""))[:300])
+            reason = str(entry.get("reason", ""))[:300]
+            # The model's guess at the pay, where the advert gave none. Shown
+            # with the reason, as a guess, never as a stated figure.
+            try:
+                guess = int(float(entry.get("pay_estimate") or 0))
+            except (TypeError, ValueError):
+                guess = 0
+            if 5000 <= guess <= 500000 and "est" not in reason.lower():
+                reason = (reason + f" (pay est. £{round(guess / 1000)}k)").strip()
+            out[index] = (score, reason)
     return out
 
 
@@ -249,7 +296,7 @@ def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
         # The deterministic floor runs first: it costs nothing, and there is
         # no sense paying a model to read an advert that states a wage below
         # what this person already earns.
-        if not pays_enough(listing, profile):
+        if strict(profile) and not pays_enough(listing, profile):
             amount, unit = stated_pay(listing)
             listing.skipped = f"states {amount:g} per {unit}, below your floor"
             listing.score = 0

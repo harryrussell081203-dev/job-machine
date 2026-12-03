@@ -273,6 +273,16 @@ CREATE TABLE IF NOT EXISTS login_tokens (
     used_at    BIGINT
 );
 
+-- Which sign-in links also have a six-digit code, for whom, and until when.
+-- The code itself is never stored: it is worked out from the link id with
+-- the site's secret (auth.login_code). Spent through login_tokens, like the
+-- link it belongs to.
+CREATE TABLE IF NOT EXISTS login_codes (
+    jti        TEXT PRIMARY KEY,
+    email      TEXT NOT NULL,
+    expires_at BIGINT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rate_hits (
     bucket     TEXT    NOT NULL,
     window_at  BIGINT  NOT NULL,

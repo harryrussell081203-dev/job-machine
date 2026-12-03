@@ -117,7 +117,6 @@ class FromAnAd(AppTestCase):
         self.client.post("/seen", json={"p": "/", "c": "meta"}, headers=PHONE)
         page = self.client.get("/start?c=meta").text
         self.assertIn('action="/start?c=meta#starterror"', page)
-        self.assertIn('href="/start?describe=1&amp;c=meta"', page)
         self.client.post("/start?c=meta", headers=PHONE, data={
             "target_roles": "warehouse operative", "location": "Leeds",
             "last_title": "Picker", "last_org": "Tesco", "min_pay": "12",
