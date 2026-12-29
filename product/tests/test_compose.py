@@ -259,6 +259,17 @@ class TestPlainFallback(unittest.TestCase):
         self.assertIn("Brightwater", body)
         self.assertIn("packaging lines", body)
 
+    def test_a_cv_line_loses_its_dates_and_is_never_cut_short(self):
+        self.assertEqual(
+            c._point("Oct-Nov 2026. Deployed on a site abroad. "
+                     + "Long " * 40 + "end."), "Deployed on a site abroad")
+        self.assertEqual(c._point("2019 - present: Ran the line."),
+                         "Ran the line")
+        self.assertEqual(c._point("Fixed 2019 model pumps"),
+                         "Fixed 2019 model pumps")
+        self.assertEqual(c._point("Maintained pumps, valves"),
+                         "Maintained pumps, valves")
+
     def test_it_never_breaches_never_claim(self):
         out = c.plain_letter(listing(), CONTACT, profile())
         self.assertEqual(

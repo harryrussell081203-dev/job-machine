@@ -170,10 +170,22 @@ NEVER_WRITE_TO = frozenset((
     "refunds", "billing", "feedback", "escalation", "escalations", "chair",
     "chairman", "secretary", "customer", "customers", "returns",
     "dpo", "gdpr", "foi",
+    # Every one of these was written to about a job in the autumn: a water
+    # company's press office, an asset manager's disability line, and two
+    # engineering firms' investor relations and accessibility desks.
+    "press", "pressoffice", "media", "newsroom", "ir", "disability",
+    "accessibility", "ada", "whistleblowing", "ethics", "modernslavery",
 ))
+# The same desks run on to the company's own name: jacobsir@jacobs.com.
+DESK_AFTER_NAME = ("ir", "ada", "press", "media", "investors")
+# A phone number printed hard against an address: "01274hello@".
+GLUED_NUMBER = re.compile(r"^\d{3,}[a-z]")
 
 
-def never_write_to(local: str) -> bool:
+def never_write_to(local: str, host: str = "") -> bool:
+    name = host.split(".")[0]
+    if len(name) >= 3 and local in {name + desk for desk in DESK_AFTER_NAME}:
+        return True
     return any(seg in NEVER_WRITE_TO
                for seg in re.split(r"[._\-0-9]+", local) if seg)
 
@@ -214,8 +226,8 @@ def name_from_email(local: str) -> str | None:
 
 def classify(address: str) -> tuple[int, str | None]:
     """(tier, first_name). 3 named > 2 hiring > 1 generic > 0 unusable."""
-    local = address.split("@")[0].lower()
-    if never_write_to(local):
+    local, _, host = address.lower().partition("@")
+    if never_write_to(local, host):
         return 0, None
     if is_personal(local):
         return 3, name_from_email(local)
@@ -238,7 +250,8 @@ def clean_emails(raw, domain: str | None = None) -> list[str]:
         if candidate.count("@") != 1:
             continue
         local, _, host = candidate.partition("@")
-        if not local or local.startswith(BAD_PREFIXES):
+        if not local or local.startswith(BAD_PREFIXES) \
+                or GLUED_NUMBER.match(local):
             continue
         if host in BAD_DOMAINS or host.endswith(
                 (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".css", ".js")):

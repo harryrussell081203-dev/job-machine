@@ -840,6 +840,18 @@ def mark_seen(user_id: int, external_id: str, outcome: str) -> None:
                   (user_id, external_id, outcome[:200], now()))
 
 
+def forget_seen(user_id: int, phrases) -> int:
+    """Forget listings set aside for a reason containing any of `phrases`, so
+    the next search can judge them again. Returns how many."""
+    gone = 0
+    with connect() as c:
+        for phrase in phrases:
+            gone += c.execute(
+                "DELETE FROM seen_listings WHERE user_id = ? "
+                "AND outcome LIKE ?", (user_id, f"%{phrase}%")).rowcount or 0
+    return gone
+
+
 def recent_outcomes(user_id: int, limit: int = 40):
     """Why listings did not become drafts. 'Nothing today' needs a reason."""
     with connect() as c:

@@ -198,6 +198,24 @@ class TestDiscover(unittest.TestCase):
                     pages={"pennine.co.uk": "<p>No contact details here.</p>"})
         self.assertIsNone(d.discover(listing(), profile(), session=s, delay=0))
 
+    def test_a_site_clearbit_misses_is_used_when_it_names_itself(self):
+        s = Session(pages={"penninefoods.co.uk":
+                           "<title>Pennine Foods</title>"
+                           " careers@penninefoods.co.uk"})
+        got = d.discover(listing(), profile(), session=s, delay=0)
+        self.assertEqual(got["email"], "careers@penninefoods.co.uk")
+
+    def test_a_site_that_names_somebody_else_is_not(self):
+        s = Session(pages={"penninefoods.co.uk":
+                           "<title>Pennine Foods Museum Trust</title>"
+                           " careers@penninefoods.co.uk"})
+        self.assertIsNone(d.discover(listing(), profile(), session=s, delay=0))
+
+    def test_a_one_word_name_is_never_looked_for_further(self):
+        s = Session(pages={"sanctuary.co.uk": "<title>Sanctuary</title>"
+                                              " jobs@sanctuary.co.uk"})
+        self.assertIsNone(d.find_domain_confirmed("Sanctuary", session=s))
+
     def test_a_free_mail_address_is_not_used(self):
         s = Session(clearbit=[],
                     pages={})

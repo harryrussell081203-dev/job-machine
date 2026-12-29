@@ -115,7 +115,8 @@ def find_domain(company: str, *, session=None) -> str | None:
 
 
 # ----------------------------------------------------------------------
-# A wider search, for the public employer directory only.
+# A wider search: all of it for the public employer directory, and the part
+# the site itself confirms for letters (find_domain_confirmed).
 #
 # Clearbit's free autocomplete knows few UK employers: the directory builder
 # read 40 companies a day and found a website for one (Booker Group, Holiday
@@ -127,9 +128,10 @@ def find_domain(company: str, *, session=None) -> str | None:
 #     ONLY when the site's own title or name says it is that company. A
 #     parked domain, a redirect elsewhere or a near-miss name is dropped.
 #
-# The sweep that writes letters keeps using find_domain alone; a wrong firm
-# there costs somebody an application. Here it would cost a page naming the
-# wrong site, which is why the site's own words have to agree.
+# The sweep that writes letters used find_domain alone until December, because
+# a wrong firm there costs somebody an application. It also cost up to 68
+# letters a week to one account, to employers whose site was one search away.
+# It now tries these too, on stricter terms: see find_domain_confirmed.
 # ----------------------------------------------------------------------
 WIKI_UA = {"User-Agent": "recruited/1.0 (https://recruited.org.uk; "
                          "UK employer directory)"}
@@ -349,6 +351,28 @@ def find_domain_wide(company: str, *, session=None, resolves=None) -> str | None
     return None
 
 
+def find_domain_confirmed(company: str, *, session=None,
+                          resolves=None) -> str | None:
+    """find_domain for a letter, then the wider sources where nothing is left
+    to chance: a name of two words or more, not another country's site, and a
+    home page that calls itself this company. Anything less gets no letter."""
+    domain = find_domain(company, session=session)
+    if domain or len(name_tokens(company)) < 2:
+        return domain
+    import requests
+    web = session or requests
+    domain = from_wikidata(company, session=session)
+    if domain and not domain.endswith(FOREIGN) \
+            and _home_says(company, domain, web):
+        return domain
+    if resolves is None and session is not None:
+        # A caller with its own way onto the web answers for every site, so
+        # the real DNS is not asked first.
+        resolves = lambda host: True
+    domain = from_guess(company, session=session, resolves=resolves)
+    return domain if domain and not domain.endswith(FOREIGN) else None
+
+
 # Somewhere to remember what each site's pages did, when there is one. The
 # app sets it (app/learning.py); the command-line pipeline runs without it.
 # Anything with skip(domain), resting(domain) and remember(domain, tried).
@@ -414,7 +438,7 @@ def discover(listing, profile, *, session=None, delay: float = POLITE_DELAY) -> 
 
     # 2. The company's own site.
     from_site: list[str] = []
-    domain = find_domain(listing.company, session=session)
+    domain = find_domain_confirmed(listing.company, session=session)
     if domain:
         from_site = scrape_site(domain, session=session, delay=delay)
 

@@ -120,6 +120,35 @@ class TestSearches(unittest.TestCase):
         self.assertTrue(national)
         self.assertTrue(any("commissioning" in s[2] for s in national))
 
+    def test_the_national_sweep_uses_the_persons_own_titles(self):
+        """"field service field service engineer" is a title nobody uses."""
+        p = profile(wants_travel=True, target_roles=["field service engineer"])
+        national = [s[2] for s in h.searches(p) if s[0] == "UK"]
+        self.assertEqual(sorted(national), [
+            "commissioning engineer", "field service engineer",
+            "installation engineer"])
+
+    def test_a_days_sweeps_get_round_every_title(self):
+        roles = [f"trade{i} engineer" for i in range(17)]
+        p = profile(wants_travel=True, target_roles=roles)
+        p.search_titles = roles
+        seen = set()
+        for turn in (7, 8, 9):
+            run = h.national_titles(p, turn)
+            self.assertEqual(len(run), h.NATIONAL_PER_RUN)
+            self.assertEqual(len(set(run)), len(run))
+            seen |= set(run)
+        self.assertTrue(set(roles) <= seen)
+
+    def test_reed_is_asked_about_the_whole_country_too(self):
+        s = FakeSession([])
+        h.reed(profile(wants_travel=True), CREDS, session=s)
+        national = [c["params"] for c in s.calls
+                    if "locationName" not in c["params"]]
+        self.assertIn("commissioning engineer",
+                      [p["keywords"] for p in national])
+        self.assertTrue(all("distanceFromLocation" not in p for p in national))
+
     def test_no_national_sweep_when_neither_is_wanted(self):
         self.assertFalse([s for s in h.searches(profile()) if s[0] == "UK"])
 

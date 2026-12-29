@@ -183,6 +183,7 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     step("Working out which job titles to search for")
     plan_search(user_id, profile, score_ai)
 
+    reopen_wrongly_binned(user_id, profile)
     seen = db.seen_ids(user_id)
     # How far back to look is the user's call. Two days by default, because a
     # listing posted this morning has ten applicants and one from three weeks
@@ -255,7 +256,10 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     # No more letters written than can go out today: each one is a model
     # call, and a letter written tomorrow is written about a fresher advert.
     cap = min(cap, max(1, settings["daily_cap"]))
-    shortlist = judged["passed"][:cap]
+    # Some of the best matches will have no address to write to. They used to
+    # use up the day's places, so a run of 22 could end in three letters;
+    # now the next match down takes the place. Not while somebody is waiting.
+    shortlist = judged["passed"][:cap if interactive else cap * 2]
     for i, listing in enumerate(shortlist):
         if report.drafted >= cap:
             break
@@ -322,6 +326,29 @@ def note_run(user_id: int, report) -> None:
         pass
 
 
+TOO_FAR = "miles from where you search, beyond your"
+NO_ADDRESS = "no real email address could be found"
+
+
+def reopen_wrongly_binned(user_id: int, profile) -> int:
+    """Once per person who works away: forget the listings the distance rule
+    binned out of the countrywide search (519 in December for one account),
+    and the ones given up on before addresses were looked for more widely.
+    Whatever is still advertised is found again and judged properly."""
+    if not profile.wants_travel:
+        return 0
+    key = f"reopened_far:{user_id}"
+    if db.get_meta(key):
+        return 0
+    try:
+        count = db.forget_seen(user_id, (TOO_FAR, NO_ADDRESS))
+    except Exception as exc:
+        print(f"[runner] could not reopen listings for {user_id}: {exc}")
+        return 0
+    db.set_meta(key, str(count) + " reopened")
+    return count
+
+
 def _measure(user_id, listings, profile, session, report) -> list:
     """Put a distance on every listing, and set aside the ones the boards
     leaked from well beyond the person's travel radius.
@@ -334,6 +361,11 @@ def _measure(user_id, listings, profile, session, report) -> list:
     Nothing is set aside unless every place they search could be found - a
     search area of "United Kingdom" has no centre to measure from - or unless
     the job itself could be found. Unknown is shown, never hidden.
+
+    Nor is a job from the countrywide search, for somebody who said they want
+    travel: it was looked for BECAUSE it is far away, and measuring it from
+    home threw every one of them out again. The radius still decides what
+    counts as local.
     """
     if not geo.enabled() or not listings:
         return listings
@@ -348,14 +380,15 @@ def _measure(user_id, listings, profile, session, report) -> list:
         where = geo.where_listing_is(listing, get=get)
         if where and home:
             listing.distance_miles = round(geo.miles(home, where))
-        if where and can_filter:
+        away = (profile.wants_travel
+                and listing.search_location == harvest.NATIONAL)
+        if where and can_filter and not away:
             nearest = min(geo.miles(a, where) for a in areas)
             if nearest > limit:
                 report.too_far += 1
                 db.mark_seen(user_id, listing.external_id,
-                             f"about {round(nearest)} miles from where you "
-                             f"search, beyond your {profile.radius_miles}-mile "
-                             "limit")
+                             f"about {round(nearest)} {TOO_FAR} "
+                             f"{profile.radius_miles}-mile limit")
                 continue
         kept.append(listing)
     return kept
@@ -387,7 +420,7 @@ def _draft_one(user_id, listing, profile, ai, session, report,
     if not contact:
         report.no_address += 1
         db.mark_seen(user_id, listing.external_id,
-                     "no real email address could be found - nothing is guessed")
+                     f"{NO_ADDRESS} - nothing is guessed")
         return
     # The address is only known now, and a second name for an employer
     # already written to (an agency's trading name, a parent company) is

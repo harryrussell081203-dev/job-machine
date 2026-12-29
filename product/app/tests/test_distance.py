@@ -97,6 +97,53 @@ class TooFar(DistanceCase):
             adzuna=adzuna_payload(latitude=57.15, longitude=-2.09)))
         self.assertEqual(report.too_far, 0)
 
+    def works_away(self):
+        profile = dict(self.db.load_profile(self.user["id"]))
+        profile["wants_travel"] = True
+        self.db.save_profile(self.user["id"], profile)
+
+    def far_away(self):
+        return GeoSession({"Sheffield": SHEFFIELD},
+                          adzuna=adzuna_payload(latitude=57.15,
+                                                longitude=-2.09))
+
+    def only_nationally(self):
+        """A board that has the job in its countrywide results only."""
+        session = self.far_away()
+        everything = session.get
+        session.get = lambda url, **kw: (
+            Resp(payload={"results": []})
+            if "adzuna" in url and kw["params"]["where"] != "UK"
+            else everything(url, **kw))
+        return session
+
+    def test_a_countrywide_result_is_kept_for_somebody_who_works_away(self):
+        """519 jobs in December were searched for across the UK and then
+        thrown out for being across the UK."""
+        self.works_away()
+        report = self.run_once(session=self.only_nationally())
+        self.assertEqual(report.too_far, 0)
+        self.assertEqual(report.drafted, 1, report.errors)
+
+    def test_the_radius_still_holds_for_the_local_search(self):
+        self.works_away()
+        report = self.run_once(session=self.far_away())
+        self.assertEqual(report.too_far, 1)
+
+    def test_what_the_old_rule_binned_is_looked_at_again_once(self):
+        uid = self.user["id"]
+        self.db.mark_seen(uid, "far", "about 300 miles from where you search, "
+                                      "beyond your 25-mile limit")
+        self.db.mark_seen(uid, "low", "scored 20: wrong trade")
+        profile = self.runner.Profile.from_dict(self.db.load_profile(uid))
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 0)
+        profile.wants_travel = True
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 1)
+        self.assertEqual(self.db.seen_ids(uid), {"low"})
+        self.db.mark_seen(uid, "far", "about 300 miles from where you search, "
+                                      "beyond your 25-mile limit")
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 0)
+
     def test_switched_off_nothing_is_asked(self):
         session = GeoSession({"Sheffield": SHEFFIELD})
         with patch.dict(os.environ, {"DISTANCE": "0"}):
