@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
@@ -173,6 +174,26 @@ class TestItProtectsThePersonReceiving(RunnerTestCase):
         self.db.record_contacted(self.user["id"], "Pennine Foods Group Ltd")
         report = self.run_once()
         self.assertEqual(report.already_contacted, 1)
+
+    def test_hundreds_of_adverts_do_not_mean_hundreds_of_database_trips(self):
+        """Each check on each advert opened its own connection, and a month
+        of adverts took 47 minutes to get past."""
+        uid, firms = self.user["id"], [f"Kestrel Works {n}" for n in range(250)]
+        for firm in firms[:240]:
+            self.db.record_contacted(uid, firm)
+        for firm in firms[240:]:
+            self.db.block_company(uid, firm)
+        session = Session(adzuna={"results": [
+            dict(adzuna_payload()["results"][0], id=str(n),
+                 company={"display_name": firm})
+            for n, firm in enumerate(firms)]})
+        trips, connect = [], self.db.connect
+        with patch.object(self.db, "connect",
+                          lambda: trips.append(1) or connect()):
+            report = self.run_once(session=session)
+        self.assertEqual((report.already_contacted, report.blocked), (240, 10))
+        self.assertLess(len(trips), 40)
+        self.assertEqual(len(self.db.seen_ids(uid)), 250)
 
     def test_no_address_means_no_draft_and_nothing_guessed(self):
         s = Session(adzuna_payload(description="No contact details in this advert."))
@@ -423,3 +444,43 @@ class TestTheSettings(RunnerTestCase):
                                    work_types="permanent,contract,temp")
         self.assertEqual(self.db.get_send_settings(self.user["id"])
                          ["work_types"], "")
+
+
+class TestTheRestOfAReedAdvert(RunnerTestCase):
+    """Reed's search stops at about 450 characters. The licence line and the
+    recruiter's own address are usually below that."""
+
+    def run_reed(self, below_the_cut, **profile):
+        self.db.save_profile(self.user["id"], dict(PROFILE, **profile))
+        start = "Packaging lines on days in Rotherham. " * 12
+        session = Session(adzuna={"results": []})
+        boards = session.get
+
+        def get(url, **kw):
+            if url.endswith("/jobs/77"):
+                return Resp(payload={"jobDescription": start + below_the_cut})
+            if "reed" in url:
+                return Resp(payload={"results": [{
+                    "jobId": 77, "jobTitle": "Maintenance Technician",
+                    "employerName": "Pennine Foods",
+                    "locationName": "Rotherham", "jobDescription": start,
+                    "minimumSalary": 40000, "maximumSalary": 44000}]})
+            return boards(url, **kw)
+
+        session.get = get
+        with patch.object(self.runner.config, "REED_API_KEY", "k"):
+            return self.run_once(session=session)
+
+    def test_an_address_further_down_is_the_one_written_to(self):
+        report = self.run_reed("Send your CV to claire@pennine.co.uk")
+        self.assertEqual(report.drafted, 1, report.errors)
+        self.assertEqual(self.db.list_drafts(self.user["id"])[0]["to_email"],
+                         "claire@pennine.co.uk")
+
+    def test_a_licence_further_down_stops_the_letter(self):
+        report = self.run_reed(
+            "Full UK driving licence essential. CV to claire@pennine.co.uk",
+            exclude_titles=["driving licence"])
+        self.assertEqual((report.drafted, report.prefiltered), (0, 1))
+        self.assertIn("driving licence",
+                      self.db.recent_outcomes(self.user["id"])[0]["outcome"])

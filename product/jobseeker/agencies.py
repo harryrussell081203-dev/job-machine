@@ -34,6 +34,10 @@ DISCLOSURE = re.compile(
     r"on behalf of (our|my|a) client|\bour client\b|\bmy client\b|"
     r"\bclient of ours\b", re.I)
 
+# Only the sentence the law requires. For a whole advert, where "our client's
+# site" deep in an employer's own text is somebody they visit.
+STATED = re.compile(r"\bacting as an? employment (agency|business)\b", re.I)
+
 NAME_WORDS = re.compile(
     r"\b(recruitment|recruiting|recruiters?|resourcing|personnel|staffing|"
     r"employment (agency|services)|talent (solutions|acquisition)|"

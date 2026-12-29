@@ -245,10 +245,13 @@ class TestExclusions(unittest.TestCase):
                 description=text), exclusions)
         for text in ("A full UK driving licence is essential.",
                      "Must hold a valid driver's licence",
-                     "Clean Driving License required"):
+                     "Clean Driving License required",
+                     "Ideally local. A full driving licence is essential."):
             self.assertIn("driving licence", why(text))
             self.assertIsNone(why(text, ()))
         for text in ("A driving licence is desirable.",
+                     "Ideally you will have a full UK driving licence",
+                     "Desirable: full UK driving licence",
                      "Driving licence not required",
                      "Counterbalance forklift licence needed"):
             self.assertIsNone(why(text))
@@ -355,7 +358,73 @@ class TestHarvestRun(unittest.TestCase):
 
     def test_no_credentials_at_all_is_an_empty_run_not_an_error(self):
         out = h.harvest(profile(), h.Credentials(), session=FakeSession([]))
-        self.assertEqual(out, {"keep": [], "dropped": []})
+        self.assertEqual(out, {"keep": [], "dropped": [], "failed": 0})
+
+    def test_searches_a_board_did_not_answer_are_counted(self):
+        """An outage used to look the same as a day with nothing new."""
+        out = h.harvest(profile(), CREDS, session=FakeSession(
+            [RuntimeError("down"), RuntimeError("down")]))
+        self.assertEqual(out["failed"], 2)
+        out = h.harvest(profile(), CREDS, session=FakeSession(
+            [{"results": [adzuna_job()]}]))
+        self.assertEqual(out["failed"], 0)
+
+
+class TestTheWholeAdvert(unittest.TestCase):
+    """The boards cut an advert off after 450 to 500 characters. The licence,
+    the digs and the recruiter's address are all further down."""
+
+    NO_LICENCE = ["driving licence"]
+
+    def listing(self, **over):
+        base = dict(external_id="reed_77", source="reed",
+                    title="Service Engineer", company="Aldwarke Steel",
+                    location="Rotherham", url="", description="Nights. Fault")
+        base.update(over)
+        return h.Listing(**base)
+
+    def read(self, text, exclusions=(), **over):
+        listing = self.listing(**over)
+        session = FakeSession([text if isinstance(text, Exception)
+                               else {"jobDescription": text}])
+        why = h.reader(CREDS, exclusions, session=session)(listing)
+        return why, listing, session
+
+    def test_a_reed_advert_is_read_in_full(self):
+        why, listing, session = self.read(
+            "<p>Nights. Fault finding.</p><p>Digs paid. CV to jo@acme.co.uk</p>")
+        self.assertIsNone(why)
+        self.assertEqual(listing.description,
+                         "Nights. Fault finding. Digs paid. CV to jo@acme.co.uk")
+        self.assertTrue(session.calls[0]["url"].endswith("/jobs/77"))
+
+    def test_a_licence_below_the_cut_rules_the_job_out(self):
+        text = "Nights. Fault finding. " * 40 + "Full UK driving licence essential."
+        self.assertIn("driving licence", self.read(text, self.NO_LICENCE)[0])
+        self.assertIsNone(self.read(text)[0])
+
+    def test_adzuna_is_not_asked(self):
+        _, listing, session = self.read("x" * 900, source="adzuna",
+                                        external_id="adzuna_1")
+        self.assertEqual(session.calls, [])
+        self.assertEqual(listing.description, "Nights. Fault")
+
+    def test_no_answer_keeps_what_there_was_and_the_board_is_left_alone(self):
+        why, listing, _ = self.read(RuntimeError("down"))
+        self.assertIsNone(why)
+        self.assertEqual(listing.description, "Nights. Fault")
+        session = FakeSession([RuntimeError("down")] * 10)
+        read = h.reader(CREDS, session=session)
+        for _ in range(10):
+            read(self.listing())
+        self.assertEqual(len(session.calls), h.STOP_AFTER_MISSES)
+
+    def test_only_the_legal_wording_makes_it_an_agency(self):
+        agency = self.read("Nights. Fault finding. We are acting as an "
+                           "Employment Agency for this vacancy.")[1]
+        self.assertEqual(agency.advertiser, "agency")
+        employer = self.read("Nights. Fault finding on our client's site.")[1]
+        self.assertEqual(employer.advertiser, "")
 
 
 class TestCompanyKey(unittest.TestCase):

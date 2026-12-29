@@ -356,7 +356,7 @@ def build_prompt(listing, contact, profile, feedback=()) -> str:
         f"{never}\n\n"
         f"THE JOB\nTitle: {listing.title}\nCompany: {listing.company}\n"
         f"Location: {listing.location}\n"
-        f"Advert: {(listing.description or '')[:1200]}\n\n"
+        f"Advert: {(listing.description or '')[:3000]}\n\n"
         f"{_agency_note(listing)}"
         "RULES, all mandatory:\n"
         f"- the greeting is exactly '{greeting}' and will be added for you; "

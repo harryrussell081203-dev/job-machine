@@ -232,6 +232,40 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(
             len(s.score([listing()], profile(), scored, threshold=50)["passed"]), 1)
 
+    def test_the_advert_is_read_in_full_before_it_is_judged(self):
+        prompts = []
+
+        def read(l):
+            l.description = "Nights. " * 200 + "Digs paid."
+            return "needs a licence" if l.external_id == "b" else None
+
+        out = s.score([listing(external_id="a"),
+                       listing(external_id="b", title="Van Engineer")],
+                      profile(), lambda p: (prompts.append(p), json.dumps(
+                          [{"listing": 0, "score": 90}]))[1], read=read)
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("Digs paid.", prompts[0])
+        self.assertNotIn("Van Engineer", prompts[0])
+        self.assertEqual([l.external_id for l in out["passed"]], ["a"])
+        ruled_out = out["rejected"][0]
+        self.assertEqual((ruled_out.skipped, ruled_out.score),
+                         ("needs a licence", None))
+
+    def test_only_what_the_model_will_judge_is_read(self):
+        read = []
+        s.score([listing(external_id=str(i)) for i in range(s.top_n() + 5)],
+                profile(), lambda p: "[]", embed=lambda t: [[1.0]] * len(t),
+                read=lambda l: read.append(l.external_id))
+        self.assertEqual(len(read), s.top_n())
+
+    def test_a_run_that_is_catching_up_can_judge_more(self):
+        read = []
+        s.score([listing(external_id=str(i)) for i in range(s.top_n() + 30)],
+                profile(), lambda p: "[]", embed=lambda t: [[1.0]] * len(t),
+                read=lambda l: read.append(l.external_id),
+                limit=s.top_n() + 20)
+        self.assertEqual(len(read), s.top_n() + 20)
+
     def test_the_prompt_carries_the_candidate_and_the_rubric(self):
         seen = []
         s.score([listing()], profile(), lambda p: (seen.append(p), "[]")[1])

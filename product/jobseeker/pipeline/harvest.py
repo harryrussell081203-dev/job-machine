@@ -251,8 +251,15 @@ LICENCE_ASKED = re.compile(
     r"advantage|beneficial|a bonus)\b)", re.I | re.S)
 
 
+# The same said the other way round: "ideally with a driving licence".
+LICENCE_LIKED = re.compile(
+    r"\b(?:ideally|preferably|desirable\s*:)[^.;]{0,60}$", re.I)
+
+
 def licence_asked(listing: Listing) -> bool:
-    return bool(LICENCE_ASKED.search(f"{listing.title}\n{listing.description}"))
+    text = f"{listing.title}\n{listing.description}"
+    return any(not LICENCE_LIKED.search(text[:m.start()])
+               for m in LICENCE_ASKED.finditer(text))
 
 
 def excludes_licence(exclusions) -> bool:
@@ -261,15 +268,23 @@ def excludes_licence(exclusions) -> bool:
                for x in exclusions or ())
 
 
+def small_print(listing: Listing, exclusions=()) -> str | None:
+    """A requirement in the advert's own text that rules this person out."""
+    if excludes_clearance(exclusions) and clearance_asked(listing):
+        return "the advert asks for security clearance"
+    if excludes_licence(exclusions) and licence_asked(listing):
+        return "the advert asks for a driving licence"
+    return None
+
+
 def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
     """A reason to bin this listing before it costs an AI call or a send."""
     hit = title_excluded(listing.title, exclusions)
     if hit:
         return f"title excluded ({hit})"
-    if excludes_clearance(exclusions) and clearance_asked(listing):
-        return "the advert asks for security clearance"
-    if excludes_licence(exclusions) and licence_asked(listing):
-        return "the advert asks for a driving licence"
+    asks = small_print(listing, exclusions)
+    if asks:
+        return asks
     if is_course_advert(listing.title, listing.description):
         return "a training course being sold, not a vacancy"
     if not listing.company.strip():
@@ -288,7 +303,10 @@ def dedupe_key(listing: Listing) -> str:
 # the boards
 # ----------------------------------------------------------------------
 def adzuna(profile, creds: Credentials, *, pages: int = 1, session=None,
-           max_age_hours: int = MAX_AGE_HOURS) -> list[Listing]:
+           max_age_hours: int = MAX_AGE_HOURS,
+           failed: list | None = None) -> list[Listing]:
+    """`failed` collects the searches the board did not answer, so that an
+    outage can be told apart from a quiet day. The same goes for reed()."""
     if not creds.has_adzuna():
         return []
     import requests
@@ -320,6 +338,8 @@ def adzuna(profile, creds: Credentials, *, pages: int = 1, session=None,
             except Exception as exc:
                 # One bad sweep must not lose the other forty.
                 print(f"[harvest] adzuna {location} '{kw}' p{page}: {exc}")
+                if failed is not None:
+                    failed.append(kw)
                 break
 
             for j in results:
@@ -368,7 +388,8 @@ def _coordinate(value) -> float | None:
 
 
 def reed(profile, creds: Credentials, *, pages: int = 1, session=None,
-         max_age_hours: int = MAX_AGE_HOURS) -> list[Listing]:
+         max_age_hours: int = MAX_AGE_HOURS,
+         failed: list | None = None) -> list[Listing]:
     if not creds.has_reed():
         return []
     import requests
@@ -394,6 +415,8 @@ def reed(profile, creds: Credentials, *, pages: int = 1, session=None,
                 results = r.json().get("results", [])
             except Exception as exc:
                 print(f"[harvest] reed {location} '{kw}' p{page}: {exc}")
+                if failed is not None:
+                    failed.append(kw)
                 break
 
             for j in results:
@@ -419,6 +442,54 @@ def reed(profile, creds: Credentials, *, pages: int = 1, session=None,
 
 
 # ----------------------------------------------------------------------
+# the rest of the advert
+#
+# Search results are cut off: Adzuna's at 500 characters, Reed's at about 450.
+# What rules a job out (a driving licence, clearance) and what makes a far-off
+# one possible (digs, a rotation) is further down, and so is the recruiter's
+# own address. Reed gives the whole advert to anybody with a key. Adzuna does
+# not, and turned away 83 visits in 103 when the machine before this one
+# followed its links, so its adverts stay short.
+# ----------------------------------------------------------------------
+REED_ADVERT = "https://www.reed.co.uk/api/1.0/jobs/"
+WHOLE_ADVERT = 8000        # characters kept
+STOP_AFTER_MISSES = 3      # a board that is down is not asked sixty times
+
+
+def reader(creds: Credentials, exclusions=(), *, session=None):
+    """A function that fills in one listing's advert, for scoring.score to
+    call on each one the model is about to judge. It answers with the reason
+    the small print rules the job out, or None."""
+    import requests
+    session = session or requests
+    misses = 0
+
+    def read(listing: Listing) -> str | None:
+        nonlocal misses
+        if (listing.source != "reed" or not creds.has_reed()
+                or misses >= STOP_AFTER_MISSES):
+            return None
+        try:
+            r = session.get(REED_ADVERT + listing.external_id.split("_", 1)[-1],
+                            auth=(creds.reed_api_key, ""), headers=UA,
+                            timeout=20)
+            r.raise_for_status()
+            text = strip_html(r.json().get("jobDescription") or "")
+        except Exception as exc:
+            print(f"[harvest] reed advert {listing.external_id}: {exc}")
+            misses += 1
+            return None
+        misses = 0
+        if len(text) > len(listing.description or ""):
+            listing.description = text[:WHOLE_ADVERT]
+            if agencies.STATED.search(text):
+                listing.advertiser = agencies.AGENCY
+        return small_print(listing, exclusions)
+
+    return read
+
+
+# ----------------------------------------------------------------------
 # the run
 # ----------------------------------------------------------------------
 def harvest(profile, creds: Credentials, *, pages: int = 1, session=None,
@@ -426,14 +497,16 @@ def harvest(profile, creds: Credentials, *, pages: int = 1, session=None,
             max_age_hours: int = MAX_AGE_HOURS) -> dict:
     """Sweep both boards and return what is worth scoring.
 
-    Returns {"keep": [...], "dropped": [...]} rather than only the winners,
-    so the caller can show a user why a listing they expected never arrived.
-    Silence is the worst possible answer to "why did nothing come through?".
+    Returns {"keep": [...], "dropped": [...], "failed": n} rather than only
+    the winners, so the caller can show a user why a listing they expected
+    never arrived. Silence is the worst possible answer to "why did nothing
+    come through?". "failed" is how many searches a board did not answer.
     """
+    failed: list = []
     found = (adzuna(profile, creds, pages=pages, session=session,
-                    max_age_hours=max_age_hours)
+                    max_age_hours=max_age_hours, failed=failed)
              + reed(profile, creds, pages=pages, session=session,
-                    max_age_hours=max_age_hours))
+                    max_age_hours=max_age_hours, failed=failed))
 
     known = set(known_ids)
     seen_keys: set[str] = set()
@@ -465,4 +538,4 @@ def harvest(profile, creds: Credentials, *, pages: int = 1, session=None,
 
     # Freshest first: being an early applicant beats being a well-matched one.
     keep.sort(key=lambda l: l.posted_at or "", reverse=True)
-    return {"keep": keep, "dropped": dropped}
+    return {"keep": keep, "dropped": dropped, "failed": len(failed)}

@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import re
 
+from .first_names import FIRST_NAMES
+
 TIER_NAMES = {3: "named person", 2: "hiring inbox", 1: "generic inbox",
               0: "unusable"}
 
@@ -83,13 +85,6 @@ PLACE_WORDS = ("canada", "america", "americas", "africa", "asia", "europe",
 COMMON_WORDS = {"help", "team", "here", "click", "more", "news", "home", "main",
                 "shop", "data", "site", "post", "west", "east", "north", "south"}
 
-VOWELS = "aeiouy"
-ONSETS = {"ch", "sh", "th", "ph", "wh", "br", "cr", "dr", "fr", "gr", "pr",
-          "tr", "bl", "cl", "fl", "gl", "pl", "sl", "sm", "sn", "sp", "st",
-          "sc", "sk", "sw", "tw", "kn", "wr", "rh", "kh", "gw", "vl", "dw",
-          "qu"}
-LONG_ONSETS = {"chr", "thr", "shr", "spr", "str", "scr", "phr", "sch", "sph"}
-
 PLAUSIBLE_TLDS = (".com", ".co.uk", ".uk", ".org", ".org.uk", ".net", ".io",
                   ".scot", ".eu", ".ie", ".no", ".nl", ".de", ".fr", ".dk",
                   ".se", ".fi", ".it", ".es", ".ltd", ".plc", ".group",
@@ -100,19 +95,13 @@ _SPLIT_NUM = re.compile(r"[._\-0-9]+")
 
 
 def plausible_first_name(word: str) -> bool:
-    """Can we greet somebody with this? 'jane' and 'chris' yes, 'jsmith' no.
+    """Can we greet somebody with this? 'jane' yes; 'jsmith' and 'hireme' no.
 
-    Getting a name wrong is worse than a plain 'Hi,', so this errs towards
-    refusing. It works on English syllable shape: a name has a vowel in
-    second position, or opens with a real consonant cluster.
+    A list, and not the shape of the word: 'hireme', 'poole' and 'janesmith'
+    all look like names and were all greeted as one. Getting it wrong is
+    worse than a plain 'Hi,', so a name that is not listed gets that.
     """
-    if len(word) < 3 or not word.isalpha():
-        return False
-    if word[1] in VOWELS:
-        return True
-    if word[:3] in LONG_ONSETS:
-        return True
-    return word[:2] in ONSETS and word[2] in VOWELS
+    return word in FIRST_NAMES
 
 
 def place_segments(local: str) -> list[str]:
@@ -220,7 +209,7 @@ def name_from_email(local: str) -> str | None:
     if not parts or len(parts[0]) <= 2 or not parts[0].isalpha():
         return None      # 'j.smith' is an initial, not a name
     if len(parts) == 1 and not plausible_first_name(parts[0]):
-        return None      # 'jsmith' is a surname with an initial stuck on
+        return None      # 'jsmith' or 'hireme': nobody's first name
     return parts[0].capitalize()
 
 

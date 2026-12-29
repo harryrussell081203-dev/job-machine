@@ -168,11 +168,43 @@ class TooFar(DistanceCase):
         self.assertEqual(self.db.get_send_settings(uid)["search_days"],
                          self.runner.DAILY_DAYS)
 
+    def test_catching_up_reads_more_adverts_in_one_run(self):
+        """829 were found on the first morning and the usual 60 read."""
+        limits = []
+        real = self.runner.scoring.score
+
+        def watched(*a, **kw):
+            limits.append(kw["limit"])
+            return real(*a, **kw)
+
+        with patch.object(self.runner.scoring, "score", watched):
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+            self.db.set_meta(f"catch_up:{self.user['id']}", "on")
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+        self.assertEqual(limits, [None, self.runner.CATCH_UP_SCORED])
+
     def test_work_left_over_keeps_it_catching_up(self):
         uid = self.user["id"]
         self.db.set_meta(f"catch_up:{uid}", "on:3")
         self.runner.note_catch_up(uid, self.runner.RunReport(), left=5)
         self.assertEqual(self.db.get_meta(f"catch_up:{uid}"), "on:0")
+
+    def test_a_board_that_is_down_does_not_end_the_catching_up(self):
+        """Four runs with no answer would have read as four with nothing
+        left to find."""
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on:3")
+        profile = dict(self.db.load_profile(uid),
+                       target_roles=["fitter", "welder", "electrician"])
+        self.db.save_profile(uid, profile)
+        session = GeoSession({"Sheffield": SHEFFIELD})
+        answer = session.get
+        session.get = lambda url, **kw: (Resp(status=503) if "adzuna" in url
+                                         else answer(url, **kw))
+        report = self.run_once(session=session)
+        self.assertGreater(report.failed_searches, 2)
+        self.assertIn("did not answer", report.summary())
+        self.assertEqual(self.db.get_meta(f"catch_up:{uid}"), "on:3")
 
     def test_no_more_letters_while_two_days_worth_are_waiting(self):
         uid = self.user["id"]

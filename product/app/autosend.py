@@ -384,6 +384,8 @@ def sweep(*, ai=None, session=None, run=True, sender=None) -> dict:
                               db.set_run_step(user_id, text, **counts))
                              if mine else None))
                 totals["drafted"] += report.drafted
+                # Counts only: no names, no addresses.
+                print(f"[run] user {user_id}: {report.summary()}")
                 if mine:
                     db.finish_run(user_id, result=report.summary(),
                                   drafted=report.drafted)
