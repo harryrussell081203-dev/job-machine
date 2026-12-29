@@ -244,6 +244,23 @@ def excludes_clearance(exclusions) -> bool:
     return any(re.search(r"clear|vett", x, re.I) for x in exclusions or ())
 
 
+# A driving licence asked for in the text, and not merely liked.
+LICENCE_ASKED = re.compile(
+    r"\b(?:driving|driver[\u2019']?s?)\s+licen[cs]e\b(?!.{0,40}\b(?:not\s+"
+    r"(?:required|essential|needed)|desirable|preferred|preferable|"
+    r"advantage|beneficial|a bonus)\b)", re.I | re.S)
+
+
+def licence_asked(listing: Listing) -> bool:
+    return bool(LICENCE_ASKED.search(f"{listing.title}\n{listing.description}"))
+
+
+def excludes_licence(exclusions) -> bool:
+    """The person has said no to jobs that need a driving licence."""
+    return any(re.search(r"driv\w*\W+licen[cs]e", x, re.I)
+               for x in exclusions or ())
+
+
 def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
     """A reason to bin this listing before it costs an AI call or a send."""
     hit = title_excluded(listing.title, exclusions)
@@ -251,6 +268,8 @@ def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
         return f"title excluded ({hit})"
     if excludes_clearance(exclusions) and clearance_asked(listing):
         return "the advert asks for security clearance"
+    if excludes_licence(exclusions) and licence_asked(listing):
+        return "the advert asks for a driving licence"
     if is_course_advert(listing.title, listing.description):
         return "a training course being sold, not a vacancy"
     if not listing.company.strip():

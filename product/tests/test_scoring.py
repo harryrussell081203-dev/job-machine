@@ -140,6 +140,11 @@ class TestScoreGuide(unittest.TestCase):
     def test_seniority_is_never_penalised(self):
         self.assertIn("Do NOT penalise senior", s.score_guide(profile()))
 
+    def test_far_away_has_to_come_with_travel_or_digs(self):
+        self.assertNotIn("FAR AWAY", s.score_guide(profile(wants_travel=False)))
+        self.assertIn("digs or lodging paid",
+                      s.score_guide(profile(wants_travel=True)))
+
 
 class TestParsing(unittest.TestCase):
     def test_a_plain_array(self):

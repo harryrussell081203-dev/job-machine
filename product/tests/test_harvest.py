@@ -237,6 +237,22 @@ class TestExclusions(unittest.TestCase):
         self.assertIn("sales executive",
                       h.not_worth_applying(listing, ["sales executive"]))
 
+    def test_a_licence_is_only_ruled_out_when_asked_for(self):
+        def why(text, exclusions=("driving licence",)):
+            return h.not_worth_applying(h.Listing(
+                external_id="x", source="reed", title="Service Engineer",
+                company="Acme", location="Leeds", url="",
+                description=text), exclusions)
+        for text in ("A full UK driving licence is essential.",
+                     "Must hold a valid driver's licence",
+                     "Clean Driving License required"):
+            self.assertIn("driving licence", why(text))
+            self.assertIsNone(why(text, ()))
+        for text in ("A driving licence is desirable.",
+                     "Driving licence not required",
+                     "Counterbalance forklift licence needed"):
+            self.assertIsNone(why(text))
+
     def test_nothing_trade_specific_is_excluded_by_default(self):
         # The original binned "sales executive" and "care assistant". That is
         # right for one man and wrong for anyone who does either for a living.

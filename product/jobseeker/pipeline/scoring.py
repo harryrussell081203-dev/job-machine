@@ -200,6 +200,16 @@ def score_guide(profile) -> str:
             f"{where} are NEUTRAL - not a bonus and not a penalty. They live "
             "and work there already. Do not reward a listing for being local.")
 
+    if profile.wants_travel and profile.locations:
+        lines.append(
+            f"FAR AWAY. A job more than {profile.radius_miles} miles from "
+            f"{where} is only any use if the work itself travels, or they are "
+            "put up: field service, several sites, offshore, a rotation, or "
+            "digs or lodging paid. One fixed site far away with none of that "
+            "in the advert scores below 40, permanent or contract, however "
+            "well the trade fits. One far-off region they would have to live "
+            "in loses 15.")
+
     if profile.exclude_titles:
         lines.append("They have ruled out: " + ", ".join(profile.exclude_titles) + ".")
 
@@ -210,12 +220,17 @@ def score_guide(profile) -> str:
     return "\n".join(lines)
 
 
+def _how_far(listing) -> str:
+    miles = getattr(listing, "distance_miles", None)
+    return f" (about {miles} miles from home)" if miles is not None else ""
+
+
 def build_prompt(batch, profile) -> str:
     listings = "\n\n".join(
         f"--- LISTING {i} ---\n"
         f"Title: {l.title}\n"
         f"Company: {l.company}\n"
-        f"Location: {l.location}\n"
+        f"Location: {l.location}{_how_far(l)}\n"
         f"Salary: {l.salary_min}-{l.salary_max}\n"
         f"Description: {(l.description or '')[:900]}"
         for i, l in enumerate(batch))

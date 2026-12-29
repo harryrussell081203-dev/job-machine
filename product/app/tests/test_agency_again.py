@@ -83,6 +83,18 @@ class AnAgency(Case):
         self.assertFalse(self.may())
 
 
+    def test_history_with_no_letter_opens_again_after_three_months(self):
+        """Most of the agencies one account knew came across from an older
+        system with no letters attached, and were shut out for good."""
+        self.db.record_contacted(self.uid, "Pin Point Recruitment")
+        for days, allowed in ((60, False), (100, True)):
+            with self.db.connect() as c:
+                c.execute("UPDATE contacted SET first_at = ?",
+                          (self.db.now() - days * DAY,))
+            self.assertEqual(self.may(), allowed)
+        self.assertFalse(self.may(advertiser="employer"))
+
+
 class AnEmployer(Case):
     def test_is_still_written_to_once_ever(self):
         self.letter(company="Envipco", to="hr@envipco.example", days_ago=90,

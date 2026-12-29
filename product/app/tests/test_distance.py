@@ -144,6 +144,47 @@ class TooFar(DistanceCase):
                                       "beyond your 25-mile limit")
         self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 0)
 
+    # -- catching up on a month, then back to each day's -----------------
+    def test_catching_up_looks_back_further_and_then_switches_itself_off(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on")
+        pages, days = [], []
+        real = self.runner.harvest.harvest
+
+        def watched(*a, **kw):
+            pages.append(kw["pages"])
+            days.append(kw["max_age_hours"] // 24)
+            return real(*a, **kw)
+
+        with patch.object(self.runner.harvest, "harvest", watched):
+            for _ in range(self.runner.CATCH_UP_CLEAR):
+                self.assertTrue(self.runner.catching_up(uid))
+                self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+            self.assertFalse(self.runner.catching_up(uid))
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+        self.assertEqual(set(pages[:-1]), {self.runner.CATCH_UP_PAGES})
+        self.assertEqual(set(days[:-1]), {self.runner.CATCH_UP_DAYS})
+        self.assertEqual(pages[-1], 1)
+        self.assertEqual(self.db.get_send_settings(uid)["search_days"],
+                         self.runner.DAILY_DAYS)
+
+    def test_work_left_over_keeps_it_catching_up(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on:3")
+        self.runner.note_catch_up(uid, self.runner.RunReport(), left=5)
+        self.assertEqual(self.db.get_meta(f"catch_up:{uid}"), "on:0")
+
+    def test_no_more_letters_while_two_days_worth_are_waiting(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on")
+        self.db.save_send_settings(uid, daily_cap=1)
+        for n in range(2):
+            self.db.add_draft(uid, job_title="Fitter", company=f"Firm {n}",
+                              to_email=f"a@firm{n}.co.uk", subject="s",
+                              body="b", status="draft")
+        self.assertEqual(self.run_once().drafted, 0)
+        self.assertEqual(self.db.waiting_drafts(uid), 2)
+
     def test_switched_off_nothing_is_asked(self):
         session = GeoSession({"Sheffield": SHEFFIELD})
         with patch.dict(os.environ, {"DISTANCE": "0"}):
