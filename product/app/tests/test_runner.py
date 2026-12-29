@@ -175,6 +175,26 @@ class TestItProtectsThePersonReceiving(RunnerTestCase):
         report = self.run_once()
         self.assertEqual(report.already_contacted, 1)
 
+    def test_hundreds_of_adverts_do_not_mean_hundreds_of_database_trips(self):
+        """Each check on each advert opened its own connection, and a month
+        of adverts took 47 minutes to get past."""
+        uid, firms = self.user["id"], [f"Kestrel Works {n}" for n in range(250)]
+        for firm in firms[:240]:
+            self.db.record_contacted(uid, firm)
+        for firm in firms[240:]:
+            self.db.block_company(uid, firm)
+        session = Session(adzuna={"results": [
+            dict(adzuna_payload()["results"][0], id=str(n),
+                 company={"display_name": firm})
+            for n, firm in enumerate(firms)]})
+        trips, connect = [], self.db.connect
+        with patch.object(self.db, "connect",
+                          lambda: trips.append(1) or connect()):
+            report = self.run_once(session=session)
+        self.assertEqual((report.already_contacted, report.blocked), (240, 10))
+        self.assertLess(len(trips), 40)
+        self.assertEqual(len(self.db.seen_ids(uid)), 250)
+
     def test_no_address_means_no_draft_and_nothing_guessed(self):
         s = Session(adzuna_payload(description="No contact details in this advert."))
         report = self.run_once(session=s)

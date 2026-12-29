@@ -840,6 +840,29 @@ def mark_seen(user_id: int, external_id: str, outcome: str) -> None:
                   (user_id, external_id, outcome[:200], now()))
 
 
+def mark_all_seen(user_id: int, outcomes: dict) -> None:
+    """mark_seen for {external_id: outcome}, a couple of hundred to a trip.
+
+    connect() opens a new connection every time, and from the machine the
+    sweep runs on that is a good part of a second. Catching up on a month
+    asked thousands of small questions that way, and took 47 minutes to get
+    to the first advert."""
+    rows = list(outcomes.items())
+    if not rows:
+        return
+    with connect() as c:
+        for i in range(0, len(rows), 200):
+            some = rows[i:i + 200]
+            c.execute(
+                "INSERT INTO seen_listings "
+                "(user_id, external_id, outcome, seen_at) VALUES "
+                + ", ".join(["(?, ?, ?, ?)"] * len(some))
+                + " ON CONFLICT (user_id, external_id) DO UPDATE SET "
+                "outcome = excluded.outcome, seen_at = excluded.seen_at",
+                [value for external_id, outcome in some
+                 for value in (user_id, external_id, outcome[:200], now())])
+
+
 def forget_seen(user_id: int, phrases) -> int:
     """Forget listings set aside for a reason containing any of `phrases`, so
     the next search can judge them again. Returns how many."""
@@ -877,6 +900,15 @@ def company_key(name: str) -> str:
     the harvester skips. See jobseeker/names.py for why it over-matches."""
     from jobseeker.names import company_key as _key
     return _key(name)
+
+
+def off_limits(user_id: int) -> tuple[set, set]:
+    """The company keys (never to be contacted, already written to), read
+    once for a whole run. is_blocked and already_contacted, for one."""
+    with connect() as c:
+        return tuple({r["company_key"] for r in c.execute(
+            f"SELECT company_key FROM {table} WHERE user_id = ?", (user_id,))}
+            for table in ("do_not_contact", "contacted"))
 
 
 def already_contacted(user_id: int, company: str) -> bool:

@@ -21,6 +21,7 @@ import json
 from dataclasses import dataclass, field
 
 from jobseeker import companies_house, geo, mx, roles
+from jobseeker.names import company_key
 from jobseeker.pipeline import (compose, discover, harvest, pay, proofread,
                                 scoring)
 from jobseeker.profile import Profile, ProfileError
@@ -221,34 +222,37 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     report.harvested = len(found["keep"]) + len(found["dropped"])
     report.prefiltered = len(found["dropped"])
     report.failed_searches = found.get("failed", 0)
-    for listing in found["dropped"]:
-        db.mark_seen(user_id, listing.external_id, listing.skipped)
+    db.mark_all_seen(user_id, {l.external_id: l.skipped
+                               for l in found["dropped"]})
 
     # Drop anything belonging to an employer already written to, or blocked,
     # BEFORE scoring. There is no sense paying a model to judge a listing that
     # could never be sent.
     step(f"Found {report.harvested} listings. Setting aside employers you "
          f"have already written to")
-    candidates = []
+    candidates, aside = [], {}
+    blocked, written_to = db.off_limits(user_id)
     for listing in found["keep"]:
+        key = company_key(listing.company)
         # Not marked seen: the person can change who they write to, and a job
         # set aside for that reason should come back if they do.
         if not wanted(listing, settings):
             report.other_kind += 1
             continue
-        if db.is_blocked(user_id, listing.company):
+        if key in blocked:
             report.blocked += 1
-            db.mark_seen(user_id, listing.external_id,
-                         "you asked never to contact this employer")
-        elif db.already_contacted(user_id, listing.company) and not (
+            aside[listing.external_id] = ("you asked never to contact this "
+                                          "employer")
+        elif key in written_to and not (
                 getattr(listing, "advertiser", "") == "agency"
                 and db.agency_may_hear_again(user_id, listing.company, "",
                                              listing.title)):
             report.already_contacted += 1
-            db.mark_seen(user_id, listing.external_id,
-                         "you have already written to this employer")
+            aside[listing.external_id] = ("you have already written to this "
+                                          "employer")
         else:
             candidates.append(listing)
+    db.mark_all_seen(user_id, aside)
 
     candidates = _measure(user_id, candidates, profile, session, report)
     candidates = _still_trading(user_id, candidates, report, session)
@@ -258,6 +262,7 @@ def run_for_user(user_id: int, *, ai=None, session=None,
         threshold=db.match_bar(settings.get("min_score")),
         read=harvest.reader(credentials(), profile.exclude_titles,
                             session=session),
+        limit=max(CATCH_UP_SCORED, scoring.top_n()) if catching else None,
         on_batch=lambda done, total: step(
             f"Scoring {total} job{'' if total == 1 else 's'} against your "
             f"profile", done=done, total=total))
@@ -266,7 +271,8 @@ def run_for_user(user_id: int, *, ai=None, session=None,
             report.prefiltered += 1      # its own small print, not a score
         else:
             report.scored_out += 1
-        db.mark_seen(user_id, listing.external_id, listing.skipped)
+    db.mark_all_seen(user_id, {l.external_id: l.skipped
+                               for l in judged["rejected"]})
     # Neither passed nor rejected: the model was busy (a 503 left ten of the
     # first ChatGPT sign-up's jobs out of "0 drafted from 11", unexplained).
     report.unscored = max(0, len(candidates) - len(judged["passed"])
@@ -358,6 +364,7 @@ def search_days(user_id: int, chosen: int) -> int:
 # ----------------------------------------------------------------------
 CATCH_UP_DAYS = 31
 CATCH_UP_PAGES = 3
+CATCH_UP_SCORED = 300      # the first run found 829 and read the usual 60
 CATCH_UP_CLEAR = 4
 DAILY_DAYS = 3
 
@@ -447,7 +454,7 @@ def _measure(user_id, listings, profile, session, report) -> list:
     can_filter = bool(areas) and all(areas)
     limit = profile.radius_miles + geo.slack(profile.radius_miles)
 
-    kept = []
+    kept, aside = [], {}
     for listing in listings:
         where = geo.where_listing_is(listing, get=get)
         if where and home:
@@ -458,11 +465,12 @@ def _measure(user_id, listings, profile, session, report) -> list:
             nearest = min(geo.miles(a, where) for a in areas)
             if nearest > limit:
                 report.too_far += 1
-                db.mark_seen(user_id, listing.external_id,
-                             f"about {round(nearest)} {TOO_FAR} "
-                             f"{profile.radius_miles}-mile limit")
+                aside[listing.external_id] = (
+                    f"about {round(nearest)} {TOO_FAR} "
+                    f"{profile.radius_miles}-mile limit")
                 continue
         kept.append(listing)
+    db.mark_all_seen(user_id, aside)
     return kept
 
 

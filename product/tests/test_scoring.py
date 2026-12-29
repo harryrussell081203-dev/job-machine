@@ -258,6 +258,14 @@ class TestScoring(unittest.TestCase):
                 read=lambda l: read.append(l.external_id))
         self.assertEqual(len(read), s.top_n())
 
+    def test_a_run_that_is_catching_up_can_judge_more(self):
+        read = []
+        s.score([listing(external_id=str(i)) for i in range(s.top_n() + 30)],
+                profile(), lambda p: "[]", embed=lambda t: [[1.0]] * len(t),
+                read=lambda l: read.append(l.external_id),
+                limit=s.top_n() + 20)
+        self.assertEqual(len(read), s.top_n() + 20)
+
     def test_the_prompt_carries_the_candidate_and_the_rubric(self):
         seen = []
         s.score([listing()], profile(), lambda p: (seen.append(p), "[]")[1])

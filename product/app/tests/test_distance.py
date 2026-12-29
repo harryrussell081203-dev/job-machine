@@ -168,6 +168,21 @@ class TooFar(DistanceCase):
         self.assertEqual(self.db.get_send_settings(uid)["search_days"],
                          self.runner.DAILY_DAYS)
 
+    def test_catching_up_reads_more_adverts_in_one_run(self):
+        """829 were found on the first morning and the usual 60 read."""
+        limits = []
+        real = self.runner.scoring.score
+
+        def watched(*a, **kw):
+            limits.append(kw["limit"])
+            return real(*a, **kw)
+
+        with patch.object(self.runner.scoring, "score", watched):
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+            self.db.set_meta(f"catch_up:{self.user['id']}", "on")
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+        self.assertEqual(limits, [None, self.runner.CATCH_UP_SCORED])
+
     def test_work_left_over_keeps_it_catching_up(self):
         uid = self.user["id"]
         self.db.set_meta(f"catch_up:{uid}", "on:3")

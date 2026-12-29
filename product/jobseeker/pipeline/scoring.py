@@ -294,7 +294,7 @@ def parse_scores(raw, batch_size: int) -> dict:
 
 def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
           batch_size: int = BATCH_SIZE, on_batch=None, embed=None,
-          read=None) -> dict:
+          read=None, limit: int | None = None) -> dict:
     """Score every listing. Returns {"passed": [...], "rejected": [...]}.
 
     `ai` is any callable taking a prompt and returning the model's text. Kept
@@ -313,6 +313,8 @@ def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
     after the cut, so only on those - to fill in the rest of a shortened
     advert. A reason in return drops the listing, with no score, because
     nobody judged it. See harvest.reader.
+
+    `limit` is how many to judge this time, when it is not top_n().
     """
     passed, rejected = [], []
     to_score = []
@@ -338,7 +340,7 @@ def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
                 # Never let the commentary break the scoring it describes.
                 pass
 
-    cap = top_n()
+    cap = limit or top_n()
     deferred = len(to_score) - cap
     if deferred > 0:
         # More than the model can read today, so read the likeliest first.
