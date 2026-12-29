@@ -348,6 +348,15 @@ def _reply_query(address: str) -> str:
     return f"@{root}"
 
 
+# Subjects a machine puts on its own answer. An automatic reply counted as an
+# employer getting in touch, which sent "they've been in touch" for nothing
+# and stopped the follow-up that might have got a real answer.
+AUTOMATIC = ("automatic reply", "autoreply", "auto-reply", "auto reply",
+             "out of office")
+NOT_AUTOMATIC = tuple(part for words in AUTOMATIC
+                      for part in ("NOT", "SUBJECT", f'"{words}"'))
+
+
 def find_replies(*, host: str, port: int, username: str, password: str,
                  addresses) -> set:
     """Which of `addresses` have sent this mailbox anything.
@@ -355,6 +364,10 @@ def find_replies(*, host: str, port: int, username: str, password: str,
     The narrowest question that answers "did they get back to us", and
     deliberately the only one asked. For each employer already written to it
     runs a single SEARCH FROM and looks at whether the result is empty.
+
+    Automatic replies are left out by the same SEARCH: the server is asked for
+    messages whose subject does not say "automatic reply". It compares the
+    subjects; none is sent to us.
 
     What this never does, and must never start doing: FETCH a message, read a
     subject, a body or an attachment, or touch any address the user did not
@@ -411,7 +424,8 @@ def find_replies(*, host: str, port: int, username: str, password: str,
         box.select("INBOX", readonly=True)
         for query, covered in by_query.items():
             try:
-                status, data = box.search(None, "FROM", f'"{query}"')
+                status, data = box.search(None, "FROM", f'"{query}"',
+                                           *NOT_AUTOMATIC)
             except imaplib.IMAP4.error:
                 continue          # one bad address must not lose the others
             if status == "OK" and data and data[0].split():

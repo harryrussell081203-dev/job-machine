@@ -97,6 +97,94 @@ class TooFar(DistanceCase):
             adzuna=adzuna_payload(latitude=57.15, longitude=-2.09)))
         self.assertEqual(report.too_far, 0)
 
+    def works_away(self):
+        profile = dict(self.db.load_profile(self.user["id"]))
+        profile["wants_travel"] = True
+        self.db.save_profile(self.user["id"], profile)
+
+    def far_away(self):
+        return GeoSession({"Sheffield": SHEFFIELD},
+                          adzuna=adzuna_payload(latitude=57.15,
+                                                longitude=-2.09))
+
+    def only_nationally(self):
+        """A board that has the job in its countrywide results only."""
+        session = self.far_away()
+        everything = session.get
+        session.get = lambda url, **kw: (
+            Resp(payload={"results": []})
+            if "adzuna" in url and kw["params"]["where"] != "UK"
+            else everything(url, **kw))
+        return session
+
+    def test_a_countrywide_result_is_kept_for_somebody_who_works_away(self):
+        """519 jobs in December were searched for across the UK and then
+        thrown out for being across the UK."""
+        self.works_away()
+        report = self.run_once(session=self.only_nationally())
+        self.assertEqual(report.too_far, 0)
+        self.assertEqual(report.drafted, 1, report.errors)
+
+    def test_the_radius_still_holds_for_the_local_search(self):
+        self.works_away()
+        report = self.run_once(session=self.far_away())
+        self.assertEqual(report.too_far, 1)
+
+    def test_what_the_old_rule_binned_is_looked_at_again_once(self):
+        uid = self.user["id"]
+        self.db.mark_seen(uid, "far", "about 300 miles from where you search, "
+                                      "beyond your 25-mile limit")
+        self.db.mark_seen(uid, "low", "scored 20: wrong trade")
+        profile = self.runner.Profile.from_dict(self.db.load_profile(uid))
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 0)
+        profile.wants_travel = True
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 1)
+        self.assertEqual(self.db.seen_ids(uid), {"low"})
+        self.db.mark_seen(uid, "far", "about 300 miles from where you search, "
+                                      "beyond your 25-mile limit")
+        self.assertEqual(self.runner.reopen_wrongly_binned(uid, profile), 0)
+
+    # -- catching up on a month, then back to each day's -----------------
+    def test_catching_up_looks_back_further_and_then_switches_itself_off(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on")
+        pages, days = [], []
+        real = self.runner.harvest.harvest
+
+        def watched(*a, **kw):
+            pages.append(kw["pages"])
+            days.append(kw["max_age_hours"] // 24)
+            return real(*a, **kw)
+
+        with patch.object(self.runner.harvest, "harvest", watched):
+            for _ in range(self.runner.CATCH_UP_CLEAR):
+                self.assertTrue(self.runner.catching_up(uid))
+                self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+            self.assertFalse(self.runner.catching_up(uid))
+            self.run_once(session=GeoSession({"Sheffield": SHEFFIELD}))
+        self.assertEqual(set(pages[:-1]), {self.runner.CATCH_UP_PAGES})
+        self.assertEqual(set(days[:-1]), {self.runner.CATCH_UP_DAYS})
+        self.assertEqual(pages[-1], 1)
+        self.assertEqual(self.db.get_send_settings(uid)["search_days"],
+                         self.runner.DAILY_DAYS)
+
+    def test_work_left_over_keeps_it_catching_up(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on:3")
+        self.runner.note_catch_up(uid, self.runner.RunReport(), left=5)
+        self.assertEqual(self.db.get_meta(f"catch_up:{uid}"), "on:0")
+
+    def test_no_more_letters_while_two_days_worth_are_waiting(self):
+        uid = self.user["id"]
+        self.db.set_meta(f"catch_up:{uid}", "on")
+        self.db.save_send_settings(uid, daily_cap=1)
+        for n in range(2):
+            self.db.add_draft(uid, job_title="Fitter", company=f"Firm {n}",
+                              to_email=f"a@firm{n}.co.uk", subject="s",
+                              body="b", status="draft")
+        self.assertEqual(self.run_once().drafted, 0)
+        self.assertEqual(self.db.waiting_drafts(uid), 2)
+
     def test_switched_off_nothing_is_asked(self):
         session = GeoSession({"Sheffield": SHEFFIELD})
         with patch.dict(os.environ, {"DISTANCE": "0"}):

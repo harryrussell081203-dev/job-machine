@@ -1644,6 +1644,30 @@ class TestAnEmployerDoesNotReplyFromTheAddressYouWroteTo(Base):
     def query_for(self, address):
         return self.delivery._reply_query(address)
 
+    def test_an_automatic_reply_is_not_an_answer(self):
+        """It said "they've been in touch" and stopped the follow-up. The
+        server does the comparing: SEARCH only, and never a FETCH."""
+        asked = []
+
+        class Box:
+            def __init__(self, *a, **k): pass
+            def login(self, *a): pass
+            def select(self, *a, **k): pass
+            def logout(self): pass
+
+            def search(self, charset, *criteria):
+                asked.append(criteria)
+                return "OK", [b"1"]
+
+        with mock.patch.object(self.delivery.imaplib, "IMAP4_SSL", Box):
+            found = self.delivery.find_replies(
+                host="h", port=993, username="u", password="p",
+                addresses=["jobs@breagh.co.uk"])
+        self.assertEqual(found, {"jobs@breagh.co.uk"})
+        self.assertEqual(asked[0][:2], ("FROM", '"@breagh"'))
+        self.assertIn(("NOT", "SUBJECT", '"automatic reply"'),
+                      [asked[0][i:i + 3] for i in range(2, len(asked[0]), 3)])
+
     def test_it_asks_about_the_firm_not_the_one_address(self):
         self.assertEqual(self.query_for("alex@alexanderjamesrecruiting.co.uk"),
                          "@alexanderjamesrecruiting")

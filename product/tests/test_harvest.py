@@ -120,6 +120,35 @@ class TestSearches(unittest.TestCase):
         self.assertTrue(national)
         self.assertTrue(any("commissioning" in s[2] for s in national))
 
+    def test_the_national_sweep_uses_the_persons_own_titles(self):
+        """"field service field service engineer" is a title nobody uses."""
+        p = profile(wants_travel=True, target_roles=["field service engineer"])
+        national = [s[2] for s in h.searches(p) if s[0] == "UK"]
+        self.assertEqual(sorted(national), [
+            "commissioning engineer", "field service engineer",
+            "installation engineer"])
+
+    def test_a_days_sweeps_get_round_every_title(self):
+        roles = [f"trade{i} engineer" for i in range(17)]
+        p = profile(wants_travel=True, target_roles=roles)
+        p.search_titles = roles
+        seen = set()
+        for turn in (7, 8, 9):
+            run = h.national_titles(p, turn)
+            self.assertEqual(len(run), h.NATIONAL_PER_RUN)
+            self.assertEqual(len(set(run)), len(run))
+            seen |= set(run)
+        self.assertTrue(set(roles) <= seen)
+
+    def test_reed_is_asked_about_the_whole_country_too(self):
+        s = FakeSession([])
+        h.reed(profile(wants_travel=True), CREDS, session=s)
+        national = [c["params"] for c in s.calls
+                    if "locationName" not in c["params"]]
+        self.assertIn("commissioning engineer",
+                      [p["keywords"] for p in national])
+        self.assertTrue(all("distanceFromLocation" not in p for p in national))
+
     def test_no_national_sweep_when_neither_is_wanted(self):
         self.assertFalse([s for s in h.searches(profile()) if s[0] == "UK"])
 
@@ -207,6 +236,22 @@ class TestExclusions(unittest.TestCase):
         self.assertIsNone(h.not_worth_applying(listing))
         self.assertIn("sales executive",
                       h.not_worth_applying(listing, ["sales executive"]))
+
+    def test_a_licence_is_only_ruled_out_when_asked_for(self):
+        def why(text, exclusions=("driving licence",)):
+            return h.not_worth_applying(h.Listing(
+                external_id="x", source="reed", title="Service Engineer",
+                company="Acme", location="Leeds", url="",
+                description=text), exclusions)
+        for text in ("A full UK driving licence is essential.",
+                     "Must hold a valid driver's licence",
+                     "Clean Driving License required"):
+            self.assertIn("driving licence", why(text))
+            self.assertIsNone(why(text, ()))
+        for text in ("A driving licence is desirable.",
+                     "Driving licence not required",
+                     "Counterbalance forklift licence needed"):
+            self.assertIsNone(why(text))
 
     def test_nothing_trade_specific_is_excluded_by_default(self):
         # The original binned "sales executive" and "care assistant". That is

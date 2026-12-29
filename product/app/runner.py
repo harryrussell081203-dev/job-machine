@@ -183,6 +183,7 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     step("Working out which job titles to search for")
     plan_search(user_id, profile, score_ai)
 
+    reopen_wrongly_binned(user_id, profile)
     seen = db.seen_ids(user_id)
     # How far back to look is the user's call. Two days by default, because a
     # listing posted this morning has ten applicants and one from three weeks
@@ -190,11 +191,22 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     # reason to widen it once and catch up on what it missed.
     settings = db.get_send_settings(user_id)
     days = search_days(user_id, settings["search_days"])
+    catching = catching_up(user_id)
+    if catching:
+        days = max(days, CATCH_UP_DAYS)
+        room = 2 * max(1, settings["daily_cap"]) - db.waiting_drafts(user_id)
+        if room <= 0:
+            # Two days of letters are already queued. More would be written
+            # now and sent about adverts that had gone by then.
+            step("Two days of letters are already waiting to go")
+            return report
+        cap = min(cap, room)
     step(f"Searching the job boards for the last {days} days"
          + (f" (nothing new in the last {settings['search_days']})"
             if days > settings["search_days"] else ""))
     found = harvest.harvest(profile, credentials(), session=session,
                             known_ids=seen,
+                            pages=CATCH_UP_PAGES if catching else 1,
                             exclude_titles=profile.exclude_titles,
                             max_age_hours=days * 24)
     report.harvested = len(found["keep"]) + len(found["dropped"])
@@ -255,10 +267,15 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     # No more letters written than can go out today: each one is a model
     # call, and a letter written tomorrow is written about a fresher advert.
     cap = min(cap, max(1, settings["daily_cap"]))
-    shortlist = judged["passed"][:cap]
+    # Some of the best matches will have no address to write to. They used to
+    # use up the day's places, so a run of 22 could end in three letters;
+    # now the next match down takes the place. Not while somebody is waiting.
+    shortlist = judged["passed"][:cap if interactive else cap * 2]
+    tried = 0
     for i, listing in enumerate(shortlist):
         if report.drafted >= cap:
             break
+        tried += 1
         # Named, because "Writing to Kestrel Foods" is the moment somebody
         # watching stops wondering whether it works. A bare percentage never
         # does that.
@@ -275,6 +292,9 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     step("Finishing up", done=len(shortlist), total=len(shortlist),
          drafted=report.drafted)
     note_run(user_id, report)
+    if catching:
+        left = report.unscored + max(0, len(judged["passed"]) - tried)
+        note_catch_up(user_id, report, left)
     return report
 
 
@@ -310,6 +330,45 @@ def search_days(user_id: int, chosen: int) -> int:
     return chosen
 
 
+# ----------------------------------------------------------------------
+# Catching up on a month of adverts, then going back to each day's.
+#
+# Switched on for one account by setting catch_up:<user id> to "on" in
+# site_meta. Each run then reads CATCH_UP_DAYS back and several pages deep.
+# Once CATCH_UP_CLEAR runs in a row leave nothing suitable unread or
+# unwritten - enough runs for the rotating countrywide titles to all have had
+# a turn - it switches itself off and the search goes back to DAILY_DAYS.
+# Three, not one: sweeps run Monday to Friday, so Monday's has to reach back
+# over the weekend.
+# ----------------------------------------------------------------------
+CATCH_UP_DAYS = 31
+CATCH_UP_PAGES = 3
+CATCH_UP_CLEAR = 4
+DAILY_DAYS = 3
+
+
+def _catch_up_key(user_id: int) -> str:
+    return f"catch_up:{user_id}"
+
+
+def catching_up(user_id: int) -> bool:
+    return db.get_meta(_catch_up_key(user_id)).startswith("on")
+
+
+def note_catch_up(user_id: int, report, left: int) -> None:
+    """`left` is what this run found suitable or unread and did not reach."""
+    if report.errors:
+        return
+    state = db.get_meta(_catch_up_key(user_id))
+    clear = int(state[3:] or 0) if state[3:].isdigit() else 0
+    clear = 0 if left else clear + 1
+    if clear >= CATCH_UP_CLEAR:
+        db.save_send_settings(user_id, search_days=DAILY_DAYS)
+        db.set_meta(_catch_up_key(user_id), "done")
+    else:
+        db.set_meta(_catch_up_key(user_id), f"on:{clear}")
+
+
 def note_run(user_id: int, report) -> None:
     """Count a run that found nothing; a letter resets the count. A run cut
     short by a busy model is not evidence that there is nothing to find."""
@@ -320,6 +379,29 @@ def note_run(user_id: int, report) -> None:
             db.set_meta(_quiet_key(user_id), str(quiet_runs(user_id) + 1))
     except Exception:
         pass
+
+
+TOO_FAR = "miles from where you search, beyond your"
+NO_ADDRESS = "no real email address could be found"
+
+
+def reopen_wrongly_binned(user_id: int, profile) -> int:
+    """Once per person who works away: forget the listings the distance rule
+    binned out of the countrywide search (519 in December for one account),
+    and the ones given up on before addresses were looked for more widely.
+    Whatever is still advertised is found again and judged properly."""
+    if not profile.wants_travel:
+        return 0
+    key = f"reopened_far:{user_id}"
+    if db.get_meta(key):
+        return 0
+    try:
+        count = db.forget_seen(user_id, (TOO_FAR, NO_ADDRESS))
+    except Exception as exc:
+        print(f"[runner] could not reopen listings for {user_id}: {exc}")
+        return 0
+    db.set_meta(key, str(count) + " reopened")
+    return count
 
 
 def _measure(user_id, listings, profile, session, report) -> list:
@@ -334,6 +416,11 @@ def _measure(user_id, listings, profile, session, report) -> list:
     Nothing is set aside unless every place they search could be found - a
     search area of "United Kingdom" has no centre to measure from - or unless
     the job itself could be found. Unknown is shown, never hidden.
+
+    Nor is a job from the countrywide search, for somebody who said they want
+    travel: it was looked for BECAUSE it is far away, and measuring it from
+    home threw every one of them out again. The radius still decides what
+    counts as local.
     """
     if not geo.enabled() or not listings:
         return listings
@@ -348,14 +435,15 @@ def _measure(user_id, listings, profile, session, report) -> list:
         where = geo.where_listing_is(listing, get=get)
         if where and home:
             listing.distance_miles = round(geo.miles(home, where))
-        if where and can_filter:
+        away = (profile.wants_travel
+                and listing.search_location == harvest.NATIONAL)
+        if where and can_filter and not away:
             nearest = min(geo.miles(a, where) for a in areas)
             if nearest > limit:
                 report.too_far += 1
                 db.mark_seen(user_id, listing.external_id,
-                             f"about {round(nearest)} miles from where you "
-                             f"search, beyond your {profile.radius_miles}-mile "
-                             "limit")
+                             f"about {round(nearest)} {TOO_FAR} "
+                             f"{profile.radius_miles}-mile limit")
                 continue
         kept.append(listing)
     return kept
@@ -387,7 +475,7 @@ def _draft_one(user_id, listing, profile, ai, session, report,
     if not contact:
         report.no_address += 1
         db.mark_seen(user_id, listing.external_id,
-                     "no real email address could be found - nothing is guessed")
+                     f"{NO_ADDRESS} - nothing is guessed")
         return
     # The address is only known now, and a second name for an employer
     # already written to (an agency's trading name, a parent company) is

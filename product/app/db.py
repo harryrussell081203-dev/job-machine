@@ -840,6 +840,18 @@ def mark_seen(user_id: int, external_id: str, outcome: str) -> None:
                   (user_id, external_id, outcome[:200], now()))
 
 
+def forget_seen(user_id: int, phrases) -> int:
+    """Forget listings set aside for a reason containing any of `phrases`, so
+    the next search can judge them again. Returns how many."""
+    gone = 0
+    with connect() as c:
+        for phrase in phrases:
+            gone += c.execute(
+                "DELETE FROM seen_listings WHERE user_id = ? "
+                "AND outcome LIKE ?", (user_id, f"%{phrase}%")).rowcount or 0
+    return gone
+
+
 def recent_outcomes(user_id: int, limit: int = 40):
     """Why listings did not become drafts. 'Nothing today' needs a reason."""
     with connect() as c:
@@ -1000,6 +1012,19 @@ def may_contact(user_id: int, company: str, address: str = "", *,
 # within a fortnight of the last letter, and never with one already waiting.
 # An employer is still written to once.
 AGENCY_AGAIN_DAYS = 14
+AGENCY_UNSEEN_DAYS = 90
+
+
+def _first_contact(user_id: int, company: str, where: str) -> int:
+    """When this company or mail domain went on the register; the later of
+    the two, 0 if neither did."""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT first_at FROM contacted WHERE user_id = ? "
+            "AND company_key = ? UNION ALL SELECT first_at FROM "
+            "contacted_mail WHERE user_id = ? AND mail_key = ?",
+            (user_id, company, user_id, where)).fetchall()
+    return max((int(r["first_at"] or 0) for r in rows), default=0)
 
 
 def _title_key(title: str) -> str:
@@ -1020,8 +1045,12 @@ def agency_may_hear_again(user_id: int, company: str, address: str,
         or (where and mail_key(r["to_email"] or "") == where))]
     if not mine:
         # Written to, but not from a letter this account can see (history
-        # carried across, or a reply-by-hand): nothing to measure from.
-        return False
+        # carried across, or a reply-by-hand). The register only knows when
+        # it FIRST wrote, so a much longer gap is asked for: enough that
+        # anything sent soon after the first is old news too.
+        first = _first_contact(user_id, want, where)
+        return bool(first) and ((now() if at is None else at) - first
+                                >= AGENCY_UNSEEN_DAYS * 86400)
     if any(r["status"] == "draft" for r in mine):
         return False
     last = max(int(r["sent_at"] or r["created_at"] or 0) for r in mine)
@@ -1617,6 +1646,13 @@ def sent_today(user_id: int) -> int:
             "SELECT COUNT(*) n FROM sent_log WHERE user_id = ? "
             "AND sent_at > ? AND ok = 1", (user_id, since)).fetchone()
     return int(row["n"])
+
+
+def waiting_drafts(user_id: int) -> int:
+    with connect() as c:
+        return int(c.execute(
+            "SELECT COUNT(*) n FROM drafts WHERE user_id = ? "
+            "AND status = 'draft'", (user_id,)).fetchone()["n"])
 
 
 def drafts_due(user_id: int, *, hold_minutes: int, limit: int = 50):

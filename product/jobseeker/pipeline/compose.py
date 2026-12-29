@@ -461,6 +461,26 @@ def fallback_subject(title: str, company: str) -> str:
     return " ".join(title.split()[:MAX_SUBJECT_WORDS])[:120]
 
 
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+# "Oct-Nov 2026. Deployed on..." - the dates a CV line opens with.
+_DATES_FIRST = re.compile(
+    rf"^\s*(?:(?:{_MONTH}\s*)?(?:\d{{4}})?\s*(?:-|–|—|to)\s*)?"
+    rf"(?:(?:{_MONTH}\s*)?\d{{4}}|present|now)\s*[.:,;-]\s+", re.I)
+PLAIN_POINT_WORDS = 30
+
+
+def _point(detail: str) -> str:
+    """A CV line as something to say in a letter: no dates in front, and as
+    many whole sentences as fit. Never cut mid-sentence."""
+    text = _DATES_FIRST.sub("", " ".join((detail or "").split()))
+    kept: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if kept and len(" ".join(kept + [sentence]).split()) > PLAIN_POINT_WORDS:
+            break
+        kept.append(sentence)
+    return " ".join(kept).rstrip(" .")
+
+
 def plain_letter(listing, contact, profile, cv_attached: bool = True) -> dict:
     """A hand-assembled application, with no model in the loop.
 
@@ -487,7 +507,7 @@ def plain_letter(listing, contact, profile, cv_attached: bool = True) -> dict:
 
     points = []
     for role in profile.history[:2]:
-        detail = role.detail or f"{role.title} work"
+        detail = _point(role.detail) or f"{role.title} work"
         points.append(f"{detail[0].upper()}{detail[1:]}, at {role.org}.")
     if profile.qualifications:
         points.append(", ".join(profile.qualifications[:2]) + ".")

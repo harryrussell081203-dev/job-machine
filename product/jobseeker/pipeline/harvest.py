@@ -26,6 +26,7 @@ week-old advert has a shortlist already.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -157,7 +158,37 @@ def fresh_enough(posted, granularity: str = "hours",
 # ----------------------------------------------------------------------
 # what to search for
 # ----------------------------------------------------------------------
-def searches(profile):
+NATIONAL = "UK"           # search_location of every countrywide result
+NATIONAL_PER_RUN = 8       # countrywide searches per run; Adzuna's free
+                           # allowance is shared by every account
+
+
+def national_titles(profile, turn: int | None = None) -> list[str]:
+    """What to search for across the whole UK on this run.
+
+    Somebody who works away is searched under their own titles, a few at a
+    time: there are too many for one run, so each run takes the next few and
+    a day's sweeps get round them all. `turn` numbers the run; by default it
+    moves on every four hours, which is how far apart the sweeps are.
+
+    This used to be "field service" stuck on the front of the first three
+    roles, with every word required in the advert's title - and nobody
+    advertises for a "field service field service engineer".
+    """
+    if profile.wants_travel:
+        fixed = ["commissioning engineer", "installation engineer"]
+        own = [t for t in roles.titles(profile) if t.lower() not in fixed]
+        if turn is None:
+            turn = int(time.time() // (4 * 3600))
+        room = min(NATIONAL_PER_RUN - len(fixed), len(own))
+        start = turn * room % len(own) if own else 0
+        return fixed + [own[(start + i) % len(own)] for i in range(room)]
+    if profile.wants_contract:
+        return [f"contract {r}" for r in profile.target_roles[:3]]
+    return []
+
+
+def searches(profile, turn: int | None = None):
     """(where, radius, keywords) for every sweep this run should make.
 
     The local sweep is every target role against every location the user
@@ -170,14 +201,8 @@ def searches(profile):
         for role in roles.titles(profile):
             yield location, profile.radius_miles, role
 
-    national = []
-    if profile.wants_travel:
-        national += [f"field service {r}" for r in profile.target_roles[:3]]
-        national += ["commissioning engineer", "installation engineer"]
-    if profile.wants_contract:
-        national += [f"contract {r}" for r in profile.target_roles[:3]]
-    for kw in national:
-        yield "UK", 100, kw
+    for kw in national_titles(profile, turn):
+        yield NATIONAL, 100, kw
 
 
 # ----------------------------------------------------------------------
@@ -219,6 +244,23 @@ def excludes_clearance(exclusions) -> bool:
     return any(re.search(r"clear|vett", x, re.I) for x in exclusions or ())
 
 
+# A driving licence asked for in the text, and not merely liked.
+LICENCE_ASKED = re.compile(
+    r"\b(?:driving|driver[\u2019']?s?)\s+licen[cs]e\b(?!.{0,40}\b(?:not\s+"
+    r"(?:required|essential|needed)|desirable|preferred|preferable|"
+    r"advantage|beneficial|a bonus)\b)", re.I | re.S)
+
+
+def licence_asked(listing: Listing) -> bool:
+    return bool(LICENCE_ASKED.search(f"{listing.title}\n{listing.description}"))
+
+
+def excludes_licence(exclusions) -> bool:
+    """The person has said no to jobs that need a driving licence."""
+    return any(re.search(r"driv\w*\W+licen[cs]e", x, re.I)
+               for x in exclusions or ())
+
+
 def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
     """A reason to bin this listing before it costs an AI call or a send."""
     hit = title_excluded(listing.title, exclusions)
@@ -226,6 +268,8 @@ def not_worth_applying(listing: Listing, exclusions=()) -> str | None:
         return f"title excluded ({hit})"
     if excludes_clearance(exclusions) and clearance_asked(listing):
         return "the advert asks for security clearance"
+    if excludes_licence(exclusions) and licence_asked(listing):
+        return "the advert asks for a driving licence"
     if is_course_advert(listing.title, listing.description):
         return "a training course being sold, not a vacancy"
     if not listing.company.strip():
@@ -331,43 +375,46 @@ def reed(profile, creds: Credentials, *, pages: int = 1, session=None,
     session = session or requests
     out: list[Listing] = []
 
-    for location in profile.locations:
-        for kw in roles.titles(profile):
-            for page in range(pages):
-                try:
-                    r = session.get(
-                        "https://www.reed.co.uk/api/1.0/search",
-                        auth=(creds.reed_api_key, ""),
-                        params={"keywords": kw, "locationName": location,
-                                "distanceFromLocation": profile.radius_miles,
-                                "resultsToTake": RESULTS_PER_PAGE,
-                                "resultsToSkip": page * RESULTS_PER_PAGE},
-                        headers=UA, timeout=30)
-                    r.raise_for_status()
-                    results = r.json().get("results", [])
-                except Exception as exc:
-                    print(f"[harvest] reed {location} '{kw}' p{page}: {exc}")
-                    break
+    # The same searches as Adzuna, the countrywide ones included: Reed was
+    # only ever asked about the person's own area. Left out, a place means
+    # everywhere.
+    for location, radius, kw in searches(profile):
+        place = {} if location == NATIONAL else {
+            "locationName": location, "distanceFromLocation": radius}
+        for page in range(pages):
+            try:
+                r = session.get(
+                    "https://www.reed.co.uk/api/1.0/search",
+                    auth=(creds.reed_api_key, ""),
+                    params={"keywords": kw, **place,
+                            "resultsToTake": RESULTS_PER_PAGE,
+                            "resultsToSkip": page * RESULTS_PER_PAGE},
+                    headers=UA, timeout=30)
+                r.raise_for_status()
+                results = r.json().get("results", [])
+            except Exception as exc:
+                print(f"[harvest] reed {location} '{kw}' p{page}: {exc}")
+                break
 
-                for j in results:
-                    posted = reed_date(j.get("date"))
-                    if not fresh_enough(posted, "date", max_age_hours):
-                        continue
-                    out.append(Listing(
-                        external_id=f"reed_{j.get('jobId')}",
-                        source="reed",
-                        title=j.get("jobTitle") or "",
-                        company=j.get("employerName") or "",
-                        location=j.get("locationName") or "",
-                        search_location=location,
-                        url=j.get("jobUrl") or "",
-                        description=strip_html(j.get("jobDescription") or "")[:4000],
-                        salary_min=j.get("minimumSalary"),
-                        salary_max=j.get("maximumSalary"),
-                        posted_at=posted.isoformat() if posted else None))
+            for j in results:
+                posted = reed_date(j.get("date"))
+                if not fresh_enough(posted, "date", max_age_hours):
+                    continue
+                out.append(Listing(
+                    external_id=f"reed_{j.get('jobId')}",
+                    source="reed",
+                    title=j.get("jobTitle") or "",
+                    company=j.get("employerName") or "",
+                    location=j.get("locationName") or "",
+                    search_location=location,
+                    url=j.get("jobUrl") or "",
+                    description=strip_html(j.get("jobDescription") or "")[:4000],
+                    salary_min=j.get("minimumSalary"),
+                    salary_max=j.get("maximumSalary"),
+                    posted_at=posted.isoformat() if posted else None))
 
-                if len(results) < RESULTS_PER_PAGE:
-                    break
+            if len(results) < RESULTS_PER_PAGE:
+                break
     return out
 
 

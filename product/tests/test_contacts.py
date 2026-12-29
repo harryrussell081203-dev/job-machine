@@ -219,6 +219,20 @@ class TheWrongDeskEntirely(unittest.TestCase):
     def test_the_board(self):
         self.refuses("board@gevernova.com")
 
+    def test_the_press_and_accessibility_desks(self):
+        for address in ("press.office@southwater.co.uk",
+                        "disability.assistance@fund.com", "ir@company.com",
+                        "jacobsir@jacobs.com", "fluorada@fluor.com"):
+            self.refuses(address)
+
+    def test_a_phone_number_stuck_to_an_address_is_not_an_address(self):
+        self.assertEqual(c.clean_emails(["274hello@company.co.uk",
+                                         "hello@company.co.uk"]),
+                         ["hello@company.co.uk"])
+
+    def test_a_person_whose_name_ends_in_a_desk_is_still_a_person(self):
+        self.assertEqual(c.classify("amir@company.com")[0], 3)
+
     def test_others_of_the_same_kind(self):
         for local in ("audit", "ombudsman", "refunds", "billing", "governance",
                       "trustees", "shareholders", "disputes", "chairman"):
