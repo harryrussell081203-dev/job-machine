@@ -97,6 +97,13 @@ class TestNamePlausibility(unittest.TestCase):
         for word in ("jsmith", "rbrown", "xz", "a", "j"):
             self.assertFalse(c.plausible_first_name(word), word)
 
+    def test_an_inbox_that_only_looks_like_a_name_is_not_greeted(self):
+        # "Hi Hireme," and "Hi Poole," both went to recruiters. The address
+        # is still the right one to write to; only the greeting was wrong.
+        for local in ("hireme", "myfuture", "multilingual", "poole",
+                      "aylsham", "janesmith"):
+            self.assertEqual(c.classify(f"{local}@company.co.uk"), (3, None))
+
 
 class TestCleaning(unittest.TestCase):
     def test_free_mail_hosts_are_dropped(self):
@@ -242,7 +249,7 @@ class TheWrongDeskEntirely(unittest.TestCase):
     def test_a_man_called_boardman_is_not_the_board(self):
         tier, name = c.classify("boardman@company.co.uk")
         self.assertEqual(tier, 3)
-        self.assertEqual(name, "Boardman")
+        self.assertIsNone(name, "a surname is not a greeting either")
 
     def test_a_woman_called_frances_is_not_france(self):
         self.assertEqual(c.classify("frances@company.com"), (3, "Frances"))

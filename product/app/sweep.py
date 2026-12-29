@@ -69,6 +69,13 @@ def _say_billing_mode() -> None:
     print(f"[sweep] paywall {mode}")
 
 
+def _masked(address: str) -> str:
+    """Enough to recognise an address, not enough to write to it. This is
+    printed to the workflow's log, which is not a private place."""
+    name, _, domain = (address or "").partition("@")
+    return f"{name[:1]}***@{domain}" if domain else "none"
+
+
 def _dry_run() -> int:
     """What would go out, and to whom, without sending anything."""
     from . import db
@@ -82,12 +89,12 @@ def _dry_run() -> int:
         account = db.get_mail_account(user_id)
         due = db.drafts_due(user_id, hold_minutes=settings["hold_minutes"])
         state = ("auto-send ON" if settings["auto_send"] else "auto-send off")
-        mail = account["address"] if account else "no mail account"
-        print(f"  user {user_id} ({user['email']}): {state}, {mail}, "
+        mail = _masked(account["address"]) if account else "no mail account"
+        print(f"  user {user_id} ({_masked(user['email'])}): {state}, {mail}, "
               f"{len(due)} due, {db.sent_today(user_id)} sent today "
               f"of {settings['daily_cap']}")
         for draft in due[:5]:
-            print(f"      -> {draft['to_email']} at {draft['company']}: "
+            print(f"      -> {_masked(draft['to_email'])} at {draft['company']}: "
                   f"{draft['subject']}")
     return 0
 

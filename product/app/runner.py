@@ -49,8 +49,14 @@ class RunReport:
     dissolved: int = 0
     other_kind: int = 0        # agency/employer or terms the user didn't pick
     unscored: int = 0          # the model failed; kept for the next run
+    failed_searches: int = 0   # searches a job board did not answer
     drafted: int = 0
     errors: list = field(default_factory=list)
+
+    @property
+    def boards_down(self) -> bool:
+        """Too many searches went unanswered for "nothing new" to mean it."""
+        return self.failed_searches > 2
 
     def summary(self) -> str:
         """Every listing accounted for. It used to name only three reasons,
@@ -61,7 +67,8 @@ class RunReport:
         reasons = [f"{self.no_address} had no real address",
                    f"{self.scored_out} scored too low",
                    f"{self.already_contacted} already contacted"]
-        for count, words in ((self.prefiltered, "below your pay floor or not a real vacancy"),
+        for count, words in ((self.prefiltered, "below your pay floor, asking for something "
+                                                "you ruled out, or not a real vacancy"),
                              (self.undeliverable, "the email domain takes no mail"),
                              (self.too_far, "too far away"),
                              (self.dissolved, "the company has closed"),
@@ -69,7 +76,9 @@ class RunReport:
                              (self.blocked, "on your never-write-to list"),
                              (self.compose_failed, "the letter could not be written"),
                              (self.unscored, "not scored yet because the scoring "
-                                             "service was busy; tried again next run")):
+                                             "service was busy; tried again next run"),
+                             (self.failed_searches, "searches the job boards did "
+                                                    "not answer; tried again next run")):
             if count:
                 reasons.append(f"{count}: {words}")
         return (f"{self.drafted} drafted from {self.harvested} listings "
@@ -211,6 +220,7 @@ def run_for_user(user_id: int, *, ai=None, session=None,
                             max_age_hours=days * 24)
     report.harvested = len(found["keep"]) + len(found["dropped"])
     report.prefiltered = len(found["dropped"])
+    report.failed_searches = found.get("failed", 0)
     for listing in found["dropped"]:
         db.mark_seen(user_id, listing.external_id, listing.skipped)
 
@@ -246,11 +256,16 @@ def run_for_user(user_id: int, *, ai=None, session=None,
     judged = scoring.score(
         candidates, profile, score_ai,
         threshold=db.match_bar(settings.get("min_score")),
+        read=harvest.reader(credentials(), profile.exclude_titles,
+                            session=session),
         on_batch=lambda done, total: step(
             f"Scoring {total} job{'' if total == 1 else 's'} against your "
             f"profile", done=done, total=total))
     for listing in judged["rejected"]:
-        report.scored_out += 1
+        if listing.score is None:
+            report.prefiltered += 1      # its own small print, not a score
+        else:
+            report.scored_out += 1
         db.mark_seen(user_id, listing.external_id, listing.skipped)
     # Neither passed nor rejected: the model was busy (a 503 left ten of the
     # first ChatGPT sign-up's jobs out of "0 drafted from 11", unexplained).
@@ -356,8 +371,10 @@ def catching_up(user_id: int) -> bool:
 
 
 def note_catch_up(user_id: int, report, left: int) -> None:
-    """`left` is what this run found suitable or unread and did not reach."""
-    if report.errors:
+    """`left` is what this run found suitable or unread and did not reach. A
+    run the job boards did not answer proves nothing either way: four of
+    those in a row must not end the catching up."""
+    if report.errors or report.boards_down:
         return
     state = db.get_meta(_catch_up_key(user_id))
     clear = int(state[3:] or 0) if state[3:].isdigit() else 0

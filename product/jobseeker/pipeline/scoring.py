@@ -36,6 +36,10 @@ BATCH_SIZE = 15
 # day's allowance on one search. Whatever is left over is not marked seen,
 # so the next run picks it up if it is still fresh. SCORING_TOP_N overrides.
 MAX_SCORED_PER_RUN = 60
+# How much of each advert the model reads. Most are cut to 500 characters by
+# the board anyway; this is for the ones read in full (harvest.reader), where
+# the shift pattern, the travel and the digs are well past the first 900.
+ADVERT_CHARS = 2500
 
 
 def top_n() -> int:
@@ -232,7 +236,7 @@ def build_prompt(batch, profile) -> str:
         f"Company: {l.company}\n"
         f"Location: {l.location}{_how_far(l)}\n"
         f"Salary: {l.salary_min}-{l.salary_max}\n"
-        f"Description: {(l.description or '')[:900]}"
+        f"Description: {(l.description or '')[:ADVERT_CHARS]}"
         for i, l in enumerate(batch))
 
     return (
@@ -289,7 +293,8 @@ def parse_scores(raw, batch_size: int) -> dict:
 
 
 def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
-          batch_size: int = BATCH_SIZE, on_batch=None, embed=None) -> dict:
+          batch_size: int = BATCH_SIZE, on_batch=None, embed=None,
+          read=None) -> dict:
     """Score every listing. Returns {"passed": [...], "rejected": [...]}.
 
     `ai` is any callable taking a prompt and returning the model's text. Kept
@@ -303,6 +308,11 @@ def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
     far the slowest part of a run - a free-tier model answers one batch at a
     time with seconds between calls - so it is the part a person watching most
     needs to see moving. Optional, and the scheduled sweep passes nothing.
+
+    `read(listing)` is called on each listing the model is about to judge -
+    after the cut, so only on those - to fill in the rest of a shortened
+    advert. A reason in return drops the listing, with no score, because
+    nobody judged it. See harvest.reader.
     """
     passed, rejected = [], []
     to_score = []
@@ -337,6 +347,13 @@ def score(listings, profile, ai, *, threshold: int = DEFAULT_THRESHOLD,
         print(f"[scoring] {deferred} left for the next run to keep inside "
               f"the free model allowance")
         to_score = to_score[:cap]
+
+    if read is not None:
+        kept = []
+        for listing in to_score:
+            listing.skipped = read(listing) or ""
+            (rejected if listing.skipped else kept).append(listing)
+        to_score = kept
 
     failures = 0
     report(0)

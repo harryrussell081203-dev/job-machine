@@ -1561,6 +1561,22 @@ class TestTheCheapSweep(Base):
         finally:
             self.autosend.sweep = real
 
+    def test_the_rehearsal_prints_no_address_in_full(self):
+        """What it prints goes to a log, which is not a private place."""
+        import contextlib
+        from app import sweep as sweep_cli
+        self.connect_mail()
+        self.db.save_send_settings(self.uid, hold_minutes=0)
+        self.db.add_draft(self.uid, job_title="Fitter", company="Acme",
+                          to_email="jane@acme.co.uk", subject="Fitter role",
+                          body="b", status="draft")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sweep_cli.main(["--dry-run"])
+        self.assertIn("j***@acme.co.uk at Acme: Fitter role", out.getvalue())
+        for address in ("jane@", "harry@"):
+            self.assertNotIn(address, out.getvalue())
+
 
 # ----------------------------------------------------------------------
 class TestTheConnectButtonAnswers(Base):

@@ -84,7 +84,8 @@ def run(profile: Profile, creds: harvest.Credentials, state: dict, ai,
             counts["already_contacted"] += 1
             state["seen"][listing.external_id] = "employer already contacted"
 
-    judged = scoring.score(candidates, profile, ai)
+    judged = scoring.score(candidates, profile, ai, read=harvest.reader(
+        creds, profile.exclude_titles, session=session))
     for listing in judged["rejected"]:
         counts["scored_out"] += 1
         state["seen"][listing.external_id] = listing.skipped
